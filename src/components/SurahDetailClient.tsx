@@ -1,21 +1,28 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ALARM_TRIGGER_EVENT } from "@/lib/alarm";
 import { QARI_LIST, type QariKey, type SurahDetail } from "@/lib/quran";
 import {
+  BOOKMARK_COLOR_STYLES,
+  clearBookmarkForLabel,
+  createCustomBookmarkLabel,
+  deleteCustomBookmarkLabel,
+  getRawBookmarkLabels,
   getRawLastRead,
   getStoredArabicSize,
   getStoredQari,
   getStoredShowLatin,
-  parseLastRead,
+  parseBookmarkLabels,
   saveArabicSize,
-  saveLastRead,
   saveQari,
   saveShowLatin,
+  setBookmarkForLabel,
   subscribeStorage,
   type ArabicFontSize,
+  type BookmarkColor,
 } from "@/lib/storage";
 import ThemeToggle from "./ThemeToggle";
 
@@ -37,6 +44,12 @@ function formatTime(seconds: number): string {
 }
 
 export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
+  const searchParams = useSearchParams();
+  const [highlightedAyat, setHighlightedAyat] = useState<number | null>(null);
+  const [openBookmarkAyat, setOpenBookmarkAyat] = useState<number | null>(null);
+  const [newLabelName, setNewLabelName] = useState("");
+  const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
+
   const showLatin = useSyncExternalStore(
     subscribeStorage,
     getStoredShowLatin,
@@ -52,15 +65,21 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     getStoredQari,
     () => "05"
   );
-  const rawLastRead = useSyncExternalStore(
+  const rawLabels = useSyncExternalStore(
+    subscribeStorage,
+    getRawBookmarkLabels,
+    () => null
+  );
+  const rawLegacyLastRead = useSyncExternalStore(
     subscribeStorage,
     getRawLastRead,
     () => null
   );
-  const bookmarkedAyat = useMemo(() => {
-    const parsed = parseLastRead(rawLastRead);
-    return parsed && parsed.nomor === surah.nomor ? parsed.ayat : null;
-  }, [rawLastRead, surah.nomor]);
+
+  const bookmarkLabels = useMemo(
+    () => parseBookmarkLabels(rawLabels, rawLegacyLastRead),
+    [rawLabels, rawLegacyLastRead]
+  );
 
   // Per-ayat audio state
   const ayatAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -71,6 +90,31 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   const [isFullPlaying, setIsFullPlaying] = useState(false);
   const [fullCurrentTime, setFullCurrentTime] = useState(0);
   const [fullDuration, setFullDuration] = useState(0);
+
+  // Scroll & highlight otomatis jika ada query ?ayat=N
+  useEffect(() => {
+    const ayatParam = Number(searchParams.get("ayat"));
+    if (!Number.isInteger(ayatParam) || ayatParam < 1 || ayatParam > surah.jumlahAyat) {
+      return;
+    }
+
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`ayat-${ayatParam}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        setHighlightedAyat(ayatParam);
+      }
+    }, 150);
+
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedAyat(null);
+    }, 3500);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [searchParams, surah.jumlahAyat]);
 
   // Cleanup audio on unmount
   useEffect(() => {
@@ -90,14 +134,34 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     saveArabicSize(size);
   };
 
-  const handleBookmark = (ayatNumber: number) => {
-    saveLastRead({
+  const handleToggleLabelBookmark = (labelId: string, ayatNumber: number) => {
+    const target = bookmarkLabels.find((l) => l.id === labelId);
+    const isAlreadyHere =
+      target?.position?.nomor === surah.nomor &&
+      target?.position?.ayat === ayatNumber;
+
+    if (isAlreadyHere) {
+      clearBookmarkForLabel(labelId);
+    } else {
+      setBookmarkForLabel(labelId, {
+        nomor: surah.nomor,
+        namaLatin: surah.namaLatin,
+        namaArab: surah.nama,
+        ayat: ayatNumber,
+      });
+    }
+  };
+
+  const handleCreateCustomLabel = (ayatNumber: number) => {
+    const created = createCustomBookmarkLabel(newLabelName, newLabelColor);
+    if (!created) return;
+    setBookmarkForLabel(created.id, {
       nomor: surah.nomor,
       namaLatin: surah.namaLatin,
       namaArab: surah.nama,
       ayat: ayatNumber,
-      updatedAt: Date.now(),
     });
+    setNewLabelName("");
   };
 
   const stopFullAudio = useCallback(() => {
@@ -141,16 +205,16 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: `QS. ${surah.namaLatin} (${surah.arti})`,
         artist: qariName,
-        album: "Al-Qur'an Digital",
-        artwork: [{ src: "/icon.svg", sizes: "512x512", type: "image/svg+xml" }],
+        album: "BilalQur'an",
+        artwork: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
       });
       navigator.mediaSession.playbackState = "playing";
     } else if (playingAyat !== null) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: `QS. ${surah.namaLatin} • Ayat ${playingAyat}`,
         artist: qariName,
-        album: "Al-Qur'an Digital",
-        artwork: [{ src: "/icon.svg", sizes: "512x512", type: "image/svg+xml" }],
+        album: "BilalQur'an",
+        artwork: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
       });
       navigator.mediaSession.playbackState = "playing";
     } else {
@@ -414,14 +478,23 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
         <section className="space-y-4">
           {surah.ayat.map((ayat) => {
             const isPlaying = playingAyat === ayat.nomorAyat;
-            const isBookmarked = bookmarkedAyat === ayat.nomorAyat;
+            const isHighlighted = highlightedAyat === ayat.nomorAyat;
+            const labelsOnAyat = bookmarkLabels.filter(
+              (l) =>
+                l.position?.nomor === surah.nomor &&
+                l.position?.ayat === ayat.nomorAyat
+            );
+            const isBookmarked = labelsOnAyat.length > 0;
+            const isPopoverOpen = openBookmarkAyat === ayat.nomorAyat;
 
             return (
               <article
                 key={ayat.nomorAyat}
                 id={`ayat-${ayat.nomorAyat}`}
-                className={`scroll-mt-20 rounded-2xl border p-4 sm:p-5 transition ${
-                  isPlaying
+                className={`relative scroll-mt-20 rounded-2xl border p-4 sm:p-5 transition ${
+                  isHighlighted
+                    ? "border-teal-500 bg-teal-50/70 ring-2 ring-teal-500/30 dark:border-teal-400 dark:bg-teal-950/50"
+                    : isPlaying
                     ? "border-teal-600/50 bg-teal-50/40 shadow-sm dark:border-teal-400/40 dark:bg-teal-950/30"
                     : isBookmarked
                     ? "border-amber-500/40 bg-amber-50/30 dark:border-amber-400/30 dark:bg-amber-950/15"
@@ -429,10 +502,23 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                 }`}
               >
                 {/* Ayat Action Bar */}
-                <div className="mb-4 flex items-center justify-between gap-2 border-b border-stone-100 pb-3 dark:border-slate-700/60">
-                  <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg bg-teal-50 px-2 text-xs font-bold text-teal-800 dark:bg-teal-950/80 dark:text-teal-300">
-                    {ayat.nomorAyat}
-                  </span>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3 dark:border-slate-700/60">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg bg-teal-50 px-2 text-xs font-bold text-teal-800 dark:bg-teal-950/80 dark:text-teal-300">
+                      {ayat.nomorAyat}
+                    </span>
+                    {labelsOnAyat.map((lbl) => (
+                      <span
+                        key={lbl.id}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${BOOKMARK_COLOR_STYLES[lbl.color].badge}`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${BOOKMARK_COLOR_STYLES[lbl.color].dot}`}
+                        />
+                        {lbl.name}
+                      </span>
+                    ))}
+                  </div>
 
                   <div className="flex items-center gap-2">
                     <button
@@ -476,8 +562,13 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
 
                     <button
                       type="button"
-                      onClick={() => handleBookmark(ayat.nomorAyat)}
-                      aria-label={`Tandai ayat ${ayat.nomorAyat} sebagai terakhir dibaca`}
+                      onClick={() =>
+                        setOpenBookmarkAyat(
+                          isPopoverOpen ? null : ayat.nomorAyat
+                        )
+                      }
+                      aria-expanded={isPopoverOpen}
+                      aria-label={`Tandai ayat ${ayat.nomorAyat} ke pembatas`}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                         isBookmarked
                           ? "border-amber-500/40 bg-amber-50 text-amber-800 dark:border-amber-400/30 dark:bg-amber-950/60 dark:text-amber-300"
@@ -496,17 +587,122 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                       >
                         <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
                       </svg>
-                      <span className="hidden sm:inline">
-                        {isBookmarked
-                          ? "Terakhir Dibaca"
-                          : "Tandai Terakhir Dibaca"}
-                      </span>
-                      <span className="sm:hidden">
-                        {isBookmarked ? "Ditandai" : "Tandai"}
-                      </span>
+                      <span>{isBookmarked ? "Pembatas" : "Tandai"}</span>
                     </button>
                   </div>
                 </div>
+
+                {/* Multi-Bookmark Popover */}
+                {isPopoverOpen && (
+                  <div className="mb-4 rounded-xl border border-stone-200 bg-stone-50/95 p-3.5 shadow-sm dark:border-slate-700 dark:bg-slate-900/90">
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        Tandai Ayat {ayat.nomorAyat} ke Pembatas
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setOpenBookmarkAyat(null)}
+                        className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {bookmarkLabels.map((lbl) => {
+                        const checked =
+                          lbl.position?.nomor === surah.nomor &&
+                          lbl.position?.ayat === ayat.nomorAyat;
+                        const style = BOOKMARK_COLOR_STYLES[lbl.color];
+
+                        return (
+                          <div
+                            key={lbl.id}
+                            className="inline-flex items-center gap-1"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleLabelBookmark(
+                                  lbl.id,
+                                  ayat.nomorAyat
+                                )
+                              }
+                              aria-pressed={checked}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                                checked
+                                  ? style.activeBtn
+                                  : "border-stone-200 bg-white text-slate-700 hover:border-stone-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 rounded-full ${style.dot}`}
+                              />
+                              <span>{lbl.name}</span>
+                              {checked && <span className="text-[10px]">✓</span>}
+                            </button>
+                            {!lbl.isDefault && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  deleteCustomBookmarkLabel(lbl.id)
+                                }
+                                title={`Hapus label ${lbl.name}`}
+                                aria-label={`Hapus label ${lbl.name}`}
+                                className="rounded-md p-1 text-xs text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Tambah Label Custom */}
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-stone-200/80 pt-2.5 dark:border-slate-700/70">
+                      <input
+                        type="text"
+                        value={newLabelName}
+                        onChange={(e) => setNewLabelName(e.target.value)}
+                        placeholder="Label baru (mis. Tadabbur)"
+                        maxLength={20}
+                        className="min-w-[140px] flex-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      />
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            "emerald",
+                            "amber",
+                            "sky",
+                            "rose",
+                            "violet",
+                          ] as BookmarkColor[]
+                        ).map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setNewLabelColor(c)}
+                            aria-label={`Pilih warna ${c}`}
+                            className={`h-5 w-5 rounded-full ${BOOKMARK_COLOR_STYLES[c].dot} ${
+                              newLabelColor === c
+                                ? "ring-2 ring-slate-800 ring-offset-1 dark:ring-white"
+                                : "opacity-60 hover:opacity-100"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCreateCustomLabel(ayat.nomorAyat)}
+                        disabled={!newLabelName.trim()}
+                        className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-teal-800 disabled:opacity-40 dark:bg-teal-600"
+                      >
+                        Tambah
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Arabic Text */}
                 <p

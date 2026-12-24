@@ -10,6 +10,7 @@ import {
 export type ThemeMode = "light" | "dark";
 export type ArabicFontSize = "sm" | "md" | "lg";
 export type AlarmMode = "notif" | "soft" | "adhan";
+export type BookmarkColor = "emerald" | "amber" | "sky" | "rose" | "violet";
 
 export interface LastReadBookmark {
   nomor: number;
@@ -17,6 +18,14 @@ export interface LastReadBookmark {
   namaArab: string;
   ayat: number;
   updatedAt: number;
+}
+
+export interface BookmarkLabel {
+  id: string;
+  name: string;
+  color: BookmarkColor;
+  isDefault: boolean;
+  position: LastReadBookmark | null;
 }
 
 export interface AlarmSettings {
@@ -33,6 +42,7 @@ export interface CachedPrayerData {
 
 const KEYS = {
   LAST_READ: "alquran_last_read",
+  BOOKMARK_LABELS: "alquran_bookmark_labels",
   THEME: "alquran_theme",
   ARABIC_SIZE: "alquran_arabic_size",
   SHOW_LATIN: "alquran_show_latin",
@@ -111,6 +121,140 @@ export function saveLastRead(bookmark: LastReadBookmark): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+export const DEFAULT_BOOKMARK_LABELS: BookmarkLabel[] = [
+  { id: "tilawah", name: "Tilawah", color: "emerald", isDefault: true, position: null },
+  { id: "hafalan", name: "Hafalan", color: "amber", isDefault: true, position: null },
+  { id: "murajaah", name: "Murajaah", color: "sky", isDefault: true, position: null },
+];
+
+export const BOOKMARK_COLOR_STYLES: Record<
+  BookmarkColor,
+  { badge: string; chip: string; dot: string; activeBtn: string }
+> = {
+  emerald: {
+    badge: "bg-emerald-50 text-emerald-800 border-emerald-600/30 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-500/30",
+    chip: "border-emerald-700/25 bg-gradient-to-r from-emerald-700 to-teal-700 text-white dark:from-emerald-800 dark:to-teal-800",
+    dot: "bg-emerald-500",
+    activeBtn: "border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500/50 dark:bg-emerald-950/60 dark:text-emerald-200",
+  },
+  amber: {
+    badge: "bg-amber-50 text-amber-800 border-amber-500/30 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-400/30",
+    chip: "border-amber-600/25 bg-gradient-to-r from-amber-600 to-yellow-600 text-white dark:from-amber-700 dark:to-yellow-700",
+    dot: "bg-amber-500",
+    activeBtn: "border-amber-500 bg-amber-50 text-amber-800 dark:border-amber-400/50 dark:bg-amber-950/60 dark:text-amber-200",
+  },
+  sky: {
+    badge: "bg-sky-50 text-sky-800 border-sky-500/30 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-400/30",
+    chip: "border-sky-600/25 bg-gradient-to-r from-sky-700 to-cyan-700 text-white dark:from-sky-800 dark:to-cyan-800",
+    dot: "bg-sky-500",
+    activeBtn: "border-sky-500 bg-sky-50 text-sky-800 dark:border-sky-400/50 dark:bg-sky-950/60 dark:text-sky-200",
+  },
+  rose: {
+    badge: "bg-rose-50 text-rose-800 border-rose-500/30 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-400/30",
+    chip: "border-rose-600/25 bg-gradient-to-r from-rose-700 to-pink-700 text-white dark:from-rose-800 dark:to-pink-800",
+    dot: "bg-rose-500",
+    activeBtn: "border-rose-500 bg-rose-50 text-rose-800 dark:border-rose-400/50 dark:bg-rose-950/60 dark:text-rose-200",
+  },
+  violet: {
+    badge: "bg-violet-50 text-violet-800 border-violet-500/30 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-400/30",
+    chip: "border-violet-600/25 bg-gradient-to-r from-violet-700 to-purple-700 text-white dark:from-violet-800 dark:to-purple-800",
+    dot: "bg-violet-500",
+    activeBtn: "border-violet-500 bg-violet-50 text-violet-800 dark:border-violet-400/50 dark:bg-violet-950/60 dark:text-violet-200",
+  },
+};
+
+export function getRawBookmarkLabels(): string | null {
+  if (!isBrowser()) return null;
+  try {
+    return window.localStorage.getItem(KEYS.BOOKMARK_LABELS);
+  } catch {
+    return null;
+  }
+}
+
+export function parseBookmarkLabels(
+  raw: string | null,
+  legacyRaw?: string | null
+): BookmarkLabel[] {
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as BookmarkLabel[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    } catch {
+      // fallback ke default + migrasi
+    }
+  }
+
+  // Backward-compatible migration dari alquran_last_read versi sebelumnya
+  const legacy = parseLastRead(legacyRaw ?? null);
+  return DEFAULT_BOOKMARK_LABELS.map((item) =>
+    item.id === "tilawah" && legacy ? { ...item, position: legacy } : { ...item }
+  );
+}
+
+function writeBookmarkLabels(labels: BookmarkLabel[]): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.BOOKMARK_LABELS, JSON.stringify(labels));
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function setBookmarkForLabel(
+  labelId: string,
+  position: Omit<LastReadBookmark, "updatedAt"> & { updatedAt?: number }
+): void {
+  const fullPosition: LastReadBookmark = {
+    ...position,
+    updatedAt: position.updatedAt ?? Date.now(),
+  };
+  const current = parseBookmarkLabels(getRawBookmarkLabels(), getRawLastRead());
+  const next = current.map((item) =>
+    item.id === labelId ? { ...item, position: fullPosition } : item
+  );
+  writeBookmarkLabels(next);
+  if (labelId === "tilawah") {
+    saveLastRead(fullPosition);
+  }
+}
+
+export function clearBookmarkForLabel(labelId: string): void {
+  const current = parseBookmarkLabels(getRawBookmarkLabels(), getRawLastRead());
+  const next = current.map((item) =>
+    item.id === labelId ? { ...item, position: null } : item
+  );
+  writeBookmarkLabels(next);
+}
+
+export function createCustomBookmarkLabel(
+  name: string,
+  color: BookmarkColor
+): BookmarkLabel | null {
+  const trimmed = name.trim().slice(0, 20);
+  if (!trimmed) return null;
+
+  const current = parseBookmarkLabels(getRawBookmarkLabels(), getRawLastRead());
+  const newLabel: BookmarkLabel = {
+    id: `custom-${Date.now()}`,
+    name: trimmed,
+    color,
+    isDefault: false,
+    position: null,
+  };
+  writeBookmarkLabels([...current, newLabel]);
+  return newLabel;
+}
+
+export function deleteCustomBookmarkLabel(labelId: string): void {
+  const current = parseBookmarkLabels(getRawBookmarkLabels(), getRawLastRead());
+  const next = current.filter((item) => item.isDefault || item.id !== labelId);
+  writeBookmarkLabels(next);
 }
 
 export function getStoredTheme(): ThemeMode {

@@ -21,17 +21,17 @@ export async function generateMetadata({
   const { nomor } = await params;
   const parsed = parseSurahNumber(nomor);
   if (!parsed) {
-    return { title: "Surat Tidak Ditemukan - Al-Qur'an Digital" };
+    return { title: "Surat Tidak Ditemukan - BilalQur'an" };
   }
 
   try {
     const surah = await getSurahDetail(parsed);
     return {
-      title: `${surah.namaLatin} (${surah.arti}) - Al-Qur'an Digital`,
+      title: `${surah.namaLatin} (${surah.arti}) - BilalQur'an`,
       description: `Baca surat ${surah.namaLatin} (${surah.jumlahAyat} ayat) beserta teks Arab, Latin, terjemahan Indonesia, dan audio murattal.`,
     };
   } catch {
-    return { title: `Surat ${parsed} - Al-Qur'an Digital` };
+    return { title: `Surat ${parsed} - BilalQur'an` };
   }
 }
 

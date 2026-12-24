@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#064E3B"/>
+      <stop offset="55%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded background -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <rect x="28" y="28" width="456" height="456" rx="90" stroke="url(#goldGrad)" stroke-opacity="0.35" stroke-width="4"/>
+
+  <!-- Geometric 8-pointed Islamic star (Rub el Hizb) -->
+  <rect x="148" y="148" width="216" height="216" rx="22" stroke="url(#goldGrad)" stroke-width="14" fill="#064E3B" fill-opacity="0.35"/>
+  <rect x="148" y="148" width="216" height="216" rx="22" transform="rotate(45 256 256)" stroke="url(#goldGrad)" stroke-width="14" fill="#064E3B" fill-opacity="0.35"/>
+
+  <!-- Minimalist open Mushaf in center -->
+  <path d="M188 212C188 204 194 198 202 198H248C252.4 198 256 201.6 256 206V312C256 307.6 252.4 304 248 304H202C194 304 188 298 188 290V212Z" fill="#FAF8F5"/>
+  <path d="M324 212C324 204 318 198 310 198H264C259.6 198 256 201.6 256 206V312C256 307.6 259.6 304 264 304H310C318 304 324 298 324 290V212Z" fill="#CCFBF1"/>
+  <path d="M206 226H238M206 248H238M206 270H232M274 226H306M274 248H306M274 270H300" stroke="#0F766E" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- Top subtle gold star accent -->
+  <circle cx="256" cy="172" r="7" fill="url(#goldGrad)"/>
+</svg>
