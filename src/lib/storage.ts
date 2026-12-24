@@ -7,8 +7,9 @@ import {
   type PrayerSchedule,
 } from "./prayerTimes";
 
-export type ThemeMode = "light" | "dark";
+export type ThemeMode = "light" | "sepia" | "dark";
 export type ArabicFontSize = "sm" | "md" | "lg";
+export type ReadingViewMode = "list" | "mushaf";
 export type AlarmMode = "notif" | "soft" | "adhan";
 export type BookmarkColor = "emerald" | "amber" | "sky" | "rose" | "violet";
 
@@ -46,6 +47,9 @@ const KEYS = {
   THEME: "alquran_theme",
   ARABIC_SIZE: "alquran_arabic_size",
   SHOW_LATIN: "alquran_show_latin",
+  SHOW_TRANSLATION: "alquran_show_translation",
+  READING_VIEW: "alquran_reading_view",
+  LAST_MUSHAF_PAGE: "bilalquran_last_mushaf_page",
   QARI: "alquran_qari",
   PRAYER_LOCATION: "alquran_prayer_location",
   PRAYER_OFFSET: "alquran_prayer_offset",
@@ -258,15 +262,15 @@ export function deleteCustomBookmarkLabel(labelId: string): void {
 }
 
 export function getStoredTheme(): ThemeMode {
-  if (!isBrowser()) return "light";
+  if (!isBrowser()) return "dark";
   try {
     const stored = window.localStorage.getItem(KEYS.THEME);
-    if (stored === "dark" || stored === "light") return stored;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+    if (stored === "dark" || stored === "light" || stored === "sepia") {
+      return stored;
+    }
+    return "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 }
 
@@ -281,13 +285,13 @@ export function saveTheme(theme: ThemeMode): void {
 }
 
 export function getStoredArabicSize(): ArabicFontSize {
-  if (!isBrowser()) return "md";
+  if (!isBrowser()) return "lg";
   try {
     const stored = window.localStorage.getItem(KEYS.ARABIC_SIZE);
     if (stored === "sm" || stored === "md" || stored === "lg") return stored;
-    return "md";
+    return "lg";
   } catch {
-    return "md";
+    return "lg";
   }
 }
 
@@ -315,6 +319,70 @@ export function saveShowLatin(show: boolean): void {
   if (!isBrowser()) return;
   try {
     window.localStorage.setItem(KEYS.SHOW_LATIN, String(show));
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredShowTranslation(): boolean {
+  if (!isBrowser()) return true;
+  try {
+    const stored = window.localStorage.getItem(KEYS.SHOW_TRANSLATION);
+    return stored === null ? true : stored === "true";
+  } catch {
+    return true;
+  }
+}
+
+export function saveShowTranslation(show: boolean): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.SHOW_TRANSLATION, String(show));
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredReadingView(): ReadingViewMode {
+  if (!isBrowser()) return "mushaf";
+  try {
+    const stored = window.localStorage.getItem(KEYS.READING_VIEW);
+    if (stored === "list" || stored === "mushaf") return stored;
+    return "mushaf";
+  } catch {
+    return "mushaf";
+  }
+}
+
+export function saveReadingView(view: ReadingViewMode): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.READING_VIEW, view);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredLastMushafPage(): number {
+  if (!isBrowser()) return 1;
+  try {
+    const raw = window.localStorage.getItem(KEYS.LAST_MUSHAF_PAGE);
+    const num = Number(raw);
+    if (Number.isInteger(num) && num >= 1 && num <= 604) return num;
+    return 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function saveLastMushafPage(page: number): void {
+  if (!isBrowser()) return;
+  try {
+    const clamped = Math.max(1, Math.min(604, Math.round(page)));
+    window.localStorage.setItem(KEYS.LAST_MUSHAF_PAGE, String(clamped));
     notifyStorageChange();
   } catch {
     // Ignore storage errors

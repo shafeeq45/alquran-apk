@@ -1,0 +1,164 @@
+export interface MushafAyah {
+  globalNumber: number;
+  numberInSurah: number;
+  text: string;
+  juz: number;
+  surahNumber: number;
+  surahArabicName: string;
+  surahLatinName: string;
+  revelationType: string;
+  isSurahStart: boolean;
+}
+
+export interface MushafPageData {
+  page: number;
+  juz: number;
+  primarySurahName: string;
+  ayahs: MushafAyah[];
+}
+
+// Halaman awal tiap Juz pada Mushaf Madinah / Standar 604 Halaman
+export const JUZ_START_PAGES: { juz: number; startPage: number; endPage: number }[] = [
+  { juz: 1, startPage: 1, endPage: 21 },
+  { juz: 2, startPage: 22, endPage: 41 },
+  { juz: 3, startPage: 42, endPage: 61 },
+  { juz: 4, startPage: 62, endPage: 81 },
+  { juz: 5, startPage: 82, endPage: 101 },
+  { juz: 6, startPage: 102, endPage: 121 },
+  { juz: 7, startPage: 122, endPage: 141 },
+  { juz: 8, startPage: 142, endPage: 161 },
+  { juz: 9, startPage: 162, endPage: 181 },
+  { juz: 10, startPage: 182, endPage: 201 },
+  { juz: 11, startPage: 202, endPage: 221 },
+  { juz: 12, startPage: 222, endPage: 241 },
+  { juz: 13, startPage: 242, endPage: 261 },
+  { juz: 14, startPage: 262, endPage: 281 },
+  { juz: 15, startPage: 282, endPage: 301 },
+  { juz: 16, startPage: 302, endPage: 321 },
+  { juz: 17, startPage: 322, endPage: 341 },
+  { juz: 18, startPage: 342, endPage: 361 },
+  { juz: 19, startPage: 362, endPage: 381 },
+  { juz: 20, startPage: 382, endPage: 401 },
+  { juz: 21, startPage: 402, endPage: 421 },
+  { juz: 22, startPage: 422, endPage: 441 },
+  { juz: 23, startPage: 442, endPage: 461 },
+  { juz: 24, startPage: 462, endPage: 481 },
+  { juz: 25, startPage: 482, endPage: 501 },
+  { juz: 26, startPage: 502, endPage: 521 },
+  { juz: 27, startPage: 522, endPage: 541 },
+  { juz: 28, startPage: 542, endPage: 561 },
+  { juz: 29, startPage: 562, endPage: 581 },
+  { juz: 30, startPage: 582, endPage: 604 },
+];
+
+export function getEstimatedJuzByPage(page: number): number {
+  for (const item of JUZ_START_PAGES) {
+    if (page >= item.startPage && page <= item.endPage) return item.juz;
+  }
+  return 1;
+}
+
+const memoryCache = new Map<number, MushafPageData>();
+const STORAGE_PREFIX = "bilalquran_mushaf_p_";
+const BISMILLAH_PREFIX = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ";
+
+export function getCachedMushafPage(page: number): MushafPageData | null {
+  const mem = memoryCache.get(page);
+  if (mem) return mem;
+
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${page}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MushafPageData;
+    if (parsed && parsed.page === page && Array.isArray(parsed.ayahs)) {
+      memoryCache.set(page, parsed);
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMushafPage(page: number): Promise<MushafPageData> {
+  const clamped = Math.max(1, Math.min(604, Math.round(page)));
+  const cached = getCachedMushafPage(clamped);
+  if (cached) return cached;
+
+  const res = await fetch(
+    `https://api.alquran.cloud/v1/page/${clamped}/quran-uthmani`
+  );
+  if (!res.ok) {
+    throw new Error(`Gagal memuat halaman ${clamped} (${res.status}).`);
+  }
+
+  const json = (await res.json()) as {
+    code: number;
+    data?: {
+      ayahs?: {
+        number: number;
+        text: string;
+        numberInSurah: number;
+        juz: number;
+        surah: {
+          number: number;
+          name: string;
+          englishName: string;
+          revelationType: string;
+        };
+      }[];
+    };
+  };
+
+  const rawAyahs = json.data?.ayahs;
+  if (!Array.isArray(rawAyahs) || rawAyahs.length === 0) {
+    throw new Error(`Data halaman ${clamped} tidak tersedia.`);
+  }
+
+  const ayahs: MushafAyah[] = rawAyahs.map((a) => {
+    let cleanText = a.text.replace(/^\uFEFF/, "").trim();
+    const isSurahStart = a.numberInSurah === 1;
+    if (
+      isSurahStart &&
+      a.surah.number !== 1 &&
+      a.surah.number !== 9 &&
+      cleanText.startsWith(BISMILLAH_PREFIX)
+    ) {
+      cleanText = cleanText.slice(BISMILLAH_PREFIX.length).trim();
+    }
+
+    return {
+      globalNumber: a.number,
+      numberInSurah: a.numberInSurah,
+      text: cleanText,
+      juz: a.juz,
+      surahNumber: a.surah.number,
+      surahArabicName: a.surah.name,
+      surahLatinName: a.surah.englishName,
+      revelationType: a.surah.revelationType === "Meccan" ? "Mekah" : "Madinah",
+      isSurahStart,
+    };
+  });
+
+  const data: MushafPageData = {
+    page: clamped,
+    juz: ayahs[0].juz,
+    primarySurahName: ayahs[0].surahLatinName,
+    ayahs,
+  };
+
+  memoryCache.set(clamped, data);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        `${STORAGE_PREFIX}${clamped}`,
+        JSON.stringify(data)
+      );
+    } catch {
+      // Abaikan jika kuota localStorage penuh
+    }
+  }
+
+  return data;
+}

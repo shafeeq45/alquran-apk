@@ -1,10 +1,11 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant sepia (&:where(.sepia, .sepia *));
 
 @theme inline {
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  --font-arabic: var(--font-amiri), "Amiri", "Scheherazade New", serif;
+  --font-arabic: var(--font-scheherazade), var(--font-amiri), "Scheherazade New", "Amiri", serif;
 }
 
 html {
@@ -19,10 +20,30 @@ body {
 }
 
 html.dark body {
-  background-color: #0f172a;
-  color: #f1f5f9;
+  background-color: #111315;
+  color: #f1f0ea;
+}
+
+html.sepia body {
+  background-color: #f4ecd8;
+  color: #2b241c;
 }
 
 .font-arabic {
   font-family: var(--font-arabic);
+}
+
+@keyframes bilalFadeScaleIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-bilal-intro {
+  animation: bilalFadeScaleIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

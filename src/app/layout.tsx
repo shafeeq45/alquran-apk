@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Amiri, Plus_Jakarta_Sans } from "next/font/google";
+import { Amiri, Plus_Jakarta_Sans, Scheherazade_New } from "next/font/google";
 import PrayerAlarmProvider from "@/components/PrayerAlarmProvider";
+import WelcomeIntro from "@/components/WelcomeIntro";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -13,6 +14,12 @@ const amiri = Amiri({
   subsets: ["arabic", "latin"],
   weight: ["400", "700"],
   variable: "--font-amiri",
+});
+
+const scheherazade = Scheherazade_New({
+  subsets: ["arabic", "latin"],
+  weight: ["400", "700"],
+  variable: "--font-scheherazade",
 });
 
 export const metadata: Metadata = {
@@ -52,8 +59,11 @@ const themeInitScript = `
 (function() {
   try {
     var stored = localStorage.getItem('alquran_theme');
-    var isDark = stored === 'dark' || (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    if (isDark) document.documentElement.classList.add('dark');
+    if (stored === 'sepia') {
+      document.documentElement.classList.add('sepia');
+    } else if (stored !== 'light') {
+      document.documentElement.classList.add('dark');
+    }
   } catch (e) {}
 })();
 `;
@@ -67,12 +77,13 @@ export default function RootLayout({
     <html
       lang="id"
       suppressHydrationWarning
-      className={`${jakarta.variable} ${amiri.variable} h-full antialiased`}
+      className={`${jakarta.variable} ${amiri.variable} ${scheherazade.variable} h-full antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="min-h-full flex flex-col selection:bg-teal-600/20 selection:text-teal-900 dark:selection:bg-teal-400/20 dark:selection:text-teal-100">
+        <WelcomeIntro />
         <PrayerAlarmProvider />
         {children}
       </body>

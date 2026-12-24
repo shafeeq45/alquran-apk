@@ -15,6 +15,8 @@ import {
   formatGregorianDate,
   formatHijriDate,
   formatLocalDateKey,
+  getClockPartsInTimeZone,
+  getIndonesianTimeZone,
   getNextPrayer,
   PRAYER_LABELS,
   searchIndonesianCities,
@@ -93,6 +95,23 @@ export default function PrayerDashboard() {
     return () => {
       window.clearTimeout(initTimer);
       window.clearInterval(interval);
+    };
+  }, []);
+
+  // Dengarkan event dari Menu Panel & Bottom Nav untuk membuka Mode Tenang / Pengaturan Alarm
+  useEffect(() => {
+    const openCalm = () => setShowCalmMode(true);
+    const openAlarm = () => {
+      setShowSettings(true);
+      document
+        .getElementById("prayer-dashboard")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    window.addEventListener("bilalquran-open-calm", openCalm);
+    window.addEventListener("bilalquran-open-alarm", openAlarm);
+    return () => {
+      window.removeEventListener("bilalquran-open-calm", openCalm);
+      window.removeEventListener("bilalquran-open-alarm", openAlarm);
     };
   }, []);
 
@@ -282,27 +301,31 @@ export default function PrayerDashboard() {
     }
   };
 
-  const timeFormatted = now
-    ? now.toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      })
-    : "--:--:--";
+  const timeZone = useMemo(
+    () => getIndonesianTimeZone(location.name, location.lon),
+    [location.name, location.lon]
+  );
+
+  const clockParts = useMemo(
+    () => (now ? getClockPartsInTimeZone(now, timeZone) : null),
+    [now, timeZone]
+  );
+
+  const timeFormatted = clockParts ? clockParts.formatted : "--:--:--";
 
   const gregorianText = now ? formatGregorianDate(now) : "";
   const hijriText = now ? formatHijriDate(now) : "";
 
   return (
     <section
+      id="prayer-dashboard"
       aria-label="Dashboard Waktu dan Jadwal Sholat"
-      className="mb-6 rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-800/75"
+      className="mb-5 scroll-mt-20 rounded-2xl border border-stone-200/90 bg-white p-3.5 shadow-xs sm:p-5 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]"
     >
       {/* Baris Atas: Jam + Visual Sky + Lokasi & Countdown */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3.5">
-          <SkyVisual hour={now ? now.getHours() : 12} size="sm" />
+          <SkyVisual hour={clockParts ? clockParts.hour : 12} size="sm" />
           <div className="min-w-0">
             <p className="font-mono text-2xl font-bold tracking-tight tabular-nums text-slate-900 sm:text-3xl dark:text-white">
               {timeFormatted}
@@ -685,13 +708,15 @@ export default function PrayerDashboard() {
       )}
 
       {/* Modal Mode Tenang */}
-      <CalmModeModal
-        isOpen={showCalmMode}
-        onClose={() => setShowCalmMode(false)}
-        now={now ?? new Date()}
-        locationName={location.name}
-        nextPrayer={nextPrayer}
-      />
+      {showCalmMode && now && (
+        <CalmModeModal
+          isOpen={showCalmMode}
+          onClose={() => setShowCalmMode(false)}
+          now={now}
+          locationName={location.name}
+          nextPrayer={nextPrayer}
+        />
+      )}
     </section>
   );
 }

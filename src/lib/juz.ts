@@ -41,3 +41,18 @@ export const JUZ_LIST: JuzInfo[] = [
   { juz: 29, startSurah: 67, startSurahName: "Al-Mulk", startAyat: 1, endSurah: 77, endSurahName: "Al-Mursalat", endAyat: 50, note: "Tabarakalladzi • Al-Mulk, Al-Muzzammil & Al-Insan" },
   { juz: 30, startSurah: 78, startSurahName: "An-Naba'", startAyat: 1, endSurah: 114, endSurahName: "An-Nas", endAyat: 6, note: "Juz 'Amma • Surat-surat pendek" },
 ];
+
+export function getJuzForSurahAndAyat(surahNumber: number, ayatNumber = 1): number {
+  for (const j of JUZ_LIST) {
+    const afterStart =
+      surahNumber > j.startSurah ||
+      (surahNumber === j.startSurah && ayatNumber >= j.startAyat);
+    const beforeEnd =
+      surahNumber < j.endSurah ||
+      (surahNumber === j.endSurah && ayatNumber <= j.endAyat);
+    if (afterStart && beforeEnd) {
+      return j.juz;
+    }
+  }
+  return 1;
+}

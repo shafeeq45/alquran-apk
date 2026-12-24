@@ -29,7 +29,99 @@ export interface PrayerLocation {
 export const DEFAULT_LOCATION: PrayerLocation = {
   id: "1434",
   name: "KOTA SURAKARTA",
+  lat: -7.5755,
+  lon: 110.8243,
 };
+
+export function getIndonesianTimeZone(
+  locationName: string,
+  lon?: number
+): string {
+  const upper = locationName.toUpperCase();
+  if (
+    upper.includes("PAPUA") ||
+    upper.includes("MALUKU") ||
+    upper.includes("TERNATE") ||
+    upper.includes("AMBON") ||
+    upper.includes("JAYAPURA") ||
+    upper.includes("SORONG") ||
+    upper.includes("MANOKWARI") ||
+    upper.includes("MERAUKE") ||
+    (typeof lon === "number" && lon >= 127)
+  ) {
+    return "Asia/Jayapura";
+  }
+  if (
+    upper.includes("BALI") ||
+    upper.includes("DENPASAR") ||
+    upper.includes("MATARAM") ||
+    upper.includes("LOMBOK") ||
+    upper.includes("SUMBAWA") ||
+    upper.includes("KUPANG") ||
+    upper.includes("NTT") ||
+    upper.includes("NTB") ||
+    upper.includes("MAKASSAR") ||
+    upper.includes("MANADO") ||
+    upper.includes("PALU") ||
+    upper.includes("KENDARI") ||
+    upper.includes("GORONTALO") ||
+    upper.includes("BANJARMASIN") ||
+    upper.includes("SAMARINDA") ||
+    upper.includes("BALIKPAPAN") ||
+    upper.includes("TARAKAN") ||
+    upper.includes("PONTIANAK") === false &&
+      (upper.includes("KALIMANTAN SELATAN") ||
+        upper.includes("KALIMANTAN TIMUR") ||
+        upper.includes("KALIMANTAN UTARA") ||
+        upper.includes("SULAWESI")) ||
+    (typeof lon === "number" && lon >= 114.5 && lon < 127)
+  ) {
+    return "Asia/Makassar";
+  }
+  return "Asia/Jakarta";
+}
+
+export function getClockPartsInTimeZone(
+  date: Date,
+  timeZone: string
+): { hour: number; minute: number; second: number; formatted: string } {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).formatToParts(date);
+    const get = (type: string) =>
+      Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const hour = get("hour") % 24;
+    const minute = get("minute");
+    const second = get("second");
+    return {
+      hour,
+      minute,
+      second,
+      formatted: `${String(hour).padStart(2, "0")}:${String(minute).padStart(
+        2,
+        "0"
+      )}:${String(second).padStart(2, "0")}`,
+    };
+  } catch {
+    const hour = date.getHours();
+    const minute = date.getMinutes();
+    const second = date.getSeconds();
+    return {
+      hour,
+      minute,
+      second,
+      formatted: `${String(hour).padStart(2, "0")}:${String(minute).padStart(
+        2,
+        "0"
+      )}:${String(second).padStart(2, "0")}`,
+    };
+  }
+}
 
 // URL audio adzan default (mudah diganti di satu tempat)
 export const DEFAULT_ADHAN_AUDIO_URL =
