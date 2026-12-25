@@ -165,12 +165,36 @@ export default function QiblaClient() {
   useEffect(() => {
     if (!sensorActive) return;
     hasAbsoluteEventRef.current = false;
+    let rafId: number | null = null;
+    let lastCommitMs = 0;
+    let pendingHeading: number | null = null;
+    let pendingType: SensorType | null = null;
+
+    const flushUpdate = () => {
+      rafId = null;
+      const nowMs = performance.now();
+      if (nowMs - lastCommitMs < 75) {
+        rafId = window.requestAnimationFrame(flushUpdate);
+        return;
+      }
+      lastCommitMs = nowMs;
+      if (pendingHeading !== null) {
+        setHeading(pendingHeading);
+      }
+      if (pendingType !== null) {
+        const nextType = pendingType;
+        setSensorType((prev) => (prev === nextType ? prev : nextType));
+      }
+    };
 
     const updateHeading = (raw: number, type: SensorType) => {
       const smoothed = smoothCircularAngle(smoothHeadingRef.current, raw, 0.25);
       smoothHeadingRef.current = smoothed;
-      setHeading(smoothed);
-      setSensorType(type);
+      pendingHeading = smoothed;
+      pendingType = type;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flushUpdate);
+      }
     };
 
     const handleAbsolute = (event: DeviceOrientationEvent) => {
@@ -212,6 +236,7 @@ export default function QiblaClient() {
     window.addEventListener("deviceorientation", handleStandard, true);
 
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener(
         "deviceorientationabsolute" as keyof WindowEventMap,
         handleAbsolute as EventListener,

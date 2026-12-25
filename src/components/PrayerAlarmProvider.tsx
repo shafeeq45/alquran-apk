@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   showBrowserNotification,
   stopAdhanAudio,
@@ -58,8 +58,8 @@ export default function PrayerAlarmProvider() {
     () => 0
   );
 
-  const location = parsePrayerLocation(rawLocation);
-  const alarmSettings = parseAlarmSettings(rawAlarm);
+  const location = useMemo(() => parsePrayerLocation(rawLocation), [rawLocation]);
+  const alarmSettings = useMemo(() => parseAlarmSettings(rawAlarm), [rawAlarm]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -68,9 +68,10 @@ export default function PrayerAlarmProvider() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const cachedSchedule = todayKey
-    ? getCachedPrayerSchedule(todayKey, location.id)
-    : null;
+  const cachedSchedule = useMemo(
+    () => (todayKey ? getCachedPrayerSchedule(todayKey, location.id) : null),
+    [todayKey, location.id]
+  );
   const schedule = cachedSchedule ?? fetchedSchedule;
 
   // Sinkronkan jadwal hari ini dari API jika belum ada di cache
@@ -108,11 +109,11 @@ export default function PrayerAlarmProvider() {
     };
   }, [cachedSchedule, todayKey, location.id, location.lat, location.lon]);
 
-  // Loop pengecekan waktu sholat setiap 1 detik selama tab/aplikasi terbuka
+  // Loop pengecekan waktu sholat ringan (setiap 15 detik) selama tab terbuka
   useEffect(() => {
     if (!schedule) return;
 
-    const interval = window.setInterval(() => {
+    const checkAlarm = () => {
       const now = new Date();
       const dateKey = formatLocalDateKey(now);
       const currentHHMM = `${String(now.getHours()).padStart(2, "0")}:${String(
@@ -149,9 +150,15 @@ export default function PrayerAlarmProvider() {
           );
         });
       }
-    }, 1000);
+    };
 
-    return () => window.clearInterval(interval);
+    const initialTimer = window.setTimeout(checkAlarm, 0);
+    const interval = window.setInterval(checkAlarm, 15000);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
   }, [schedule, alarmSettings, offset]);
 
   const handleDismissToast = () => {

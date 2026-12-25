@@ -1,20 +1,19 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { memo, useEffect, useState, type CSSProperties } from "react";
 import { applyTimeOffset, type PrayerSchedule } from "@/lib/prayerTimes";
-import type { SkyPreview } from "@/lib/storage";
+import type { BgAnimationMode, SkyPreview } from "@/lib/storage";
 
 export type SkyPhase = "pagi" | "siang" | "sore" | "malam";
 
 interface ParticleConfig {
   x: number; // %
   y: number; // %
-  size: number; // px
+  size: number; // px (diperbesar sedikit untuk kompensasi radial bokeh tanpa filter:blur)
   opacity: number;
   duration: number; // s
   delay: number; // s
   drift: number; // px
-  blur?: number; // px
 }
 
 interface StarConfig {
@@ -62,12 +61,7 @@ export function getSkyPhaseByPrayerTimes(
   const ashar = toMinutes(applyTimeOffset(schedule.ashar, offsetMinutes));
   const isya = toMinutes(applyTimeOffset(schedule.isya, offsetMinutes));
 
-  if (
-    subuh === null ||
-    terbit === null ||
-    ashar === null ||
-    isya === null
-  ) {
+  if (subuh === null || terbit === null || ashar === null || isya === null) {
     return getSkyPhaseByHour(nowMin / 60);
   }
 
@@ -89,70 +83,70 @@ const SKY_GRADIENTS: Record<SkyPhase, string> = {
     "from-indigo-950/45 via-slate-800/30 to-slate-900/30 dark:from-[#0a1226] dark:via-[#0f1622] dark:to-[#111315]",
 };
 
-// 20 partikel embun/debu cahaya keemasan (deterministik, tanpa Math.random)
+// 20 partikel embun/debu cahaya keemasan (radial-gradient bokeh tanpa filter:blur)
 const MORNING_MOTES: ParticleConfig[] = [
-  { x: 6, y: 78, size: 4, opacity: 0.28, duration: 13, delay: 0, drift: 12, blur: 1 },
-  { x: 12, y: 62, size: 6, opacity: 0.2, duration: 17, delay: -4, drift: -10, blur: 2 },
-  { x: 18, y: 84, size: 3, opacity: 0.34, duration: 12, delay: -2, drift: 16, blur: 0.5 },
-  { x: 24, y: 70, size: 5, opacity: 0.24, duration: 15, delay: -7, drift: 14, blur: 1.5 },
-  { x: 30, y: 88, size: 4, opacity: 0.3, duration: 14, delay: -1, drift: -12, blur: 1 },
-  { x: 36, y: 66, size: 7, opacity: 0.16, duration: 19, delay: -9, drift: 18, blur: 2.5 },
-  { x: 42, y: 80, size: 3.5, opacity: 0.32, duration: 12.5, delay: -5, drift: 10, blur: 1 },
-  { x: 48, y: 74, size: 5, opacity: 0.22, duration: 16, delay: -3, drift: -14, blur: 1.5 },
-  { x: 54, y: 86, size: 4, opacity: 0.36, duration: 13.5, delay: -8, drift: 12, blur: 1 },
-  { x: 59, y: 64, size: 6, opacity: 0.18, duration: 18, delay: -6, drift: 15, blur: 2 },
-  { x: 65, y: 82, size: 3, opacity: 0.3, duration: 11.5, delay: -11, drift: -10, blur: 0.5 },
-  { x: 70, y: 68, size: 5, opacity: 0.26, duration: 15.5, delay: -2.5, drift: 16, blur: 1.5 },
-  { x: 76, y: 88, size: 4.5, opacity: 0.24, duration: 14.5, delay: -10, drift: -12, blur: 1 },
-  { x: 82, y: 72, size: 6.5, opacity: 0.17, duration: 18.5, delay: -5.5, drift: 12, blur: 2 },
-  { x: 88, y: 80, size: 3.5, opacity: 0.34, duration: 13, delay: -1.5, drift: -14, blur: 1 },
-  { x: 93, y: 66, size: 5, opacity: 0.22, duration: 16.5, delay: -7.5, drift: 10, blur: 1.5 },
-  { x: 15, y: 48, size: 3, opacity: 0.2, duration: 14, delay: -4.5, drift: 12, blur: 1 },
-  { x: 45, y: 42, size: 4, opacity: 0.18, duration: 16, delay: -9.5, drift: -10, blur: 1.5 },
-  { x: 72, y: 46, size: 3.5, opacity: 0.22, duration: 15, delay: -3.5, drift: 14, blur: 1 },
-  { x: 86, y: 52, size: 4.5, opacity: 0.19, duration: 17, delay: -12, drift: -12, blur: 1.5 },
+  { x: 6, y: 78, size: 7, opacity: 0.3, duration: 13, delay: 0, drift: 12 },
+  { x: 12, y: 62, size: 11, opacity: 0.22, duration: 17, delay: -4, drift: -10 },
+  { x: 18, y: 84, size: 5.5, opacity: 0.36, duration: 12, delay: -2, drift: 16 },
+  { x: 24, y: 70, size: 9, opacity: 0.26, duration: 15, delay: -7, drift: 14 },
+  { x: 30, y: 88, size: 7, opacity: 0.32, duration: 14, delay: -1, drift: -12 },
+  { x: 36, y: 66, size: 13, opacity: 0.18, duration: 19, delay: -9, drift: 18 },
+  { x: 42, y: 80, size: 6.5, opacity: 0.34, duration: 12.5, delay: -5, drift: 10 },
+  { x: 48, y: 74, size: 9, opacity: 0.24, duration: 16, delay: -3, drift: -14 },
+  { x: 54, y: 86, size: 7.5, opacity: 0.38, duration: 13.5, delay: -8, drift: 12 },
+  { x: 59, y: 64, size: 11, opacity: 0.2, duration: 18, delay: -6, drift: 15 },
+  { x: 65, y: 82, size: 5.5, opacity: 0.32, duration: 11.5, delay: -11, drift: -10 },
+  { x: 70, y: 68, size: 9, opacity: 0.28, duration: 15.5, delay: -2.5, drift: 16 },
+  { x: 76, y: 88, size: 8, opacity: 0.26, duration: 14.5, delay: -10, drift: -12 },
+  { x: 82, y: 72, size: 12, opacity: 0.19, duration: 18.5, delay: -5.5, drift: 12 },
+  { x: 88, y: 80, size: 6.5, opacity: 0.36, duration: 13, delay: -1.5, drift: -14 },
+  { x: 93, y: 66, size: 9, opacity: 0.24, duration: 16.5, delay: -7.5, drift: 10 },
+  { x: 15, y: 48, size: 6, opacity: 0.22, duration: 14, delay: -4.5, drift: 12 },
+  { x: 45, y: 42, size: 7.5, opacity: 0.2, duration: 16, delay: -9.5, drift: -10 },
+  { x: 72, y: 46, size: 6.5, opacity: 0.24, duration: 15, delay: -3.5, drift: 14 },
+  { x: 86, y: 52, size: 8, opacity: 0.21, duration: 17, delay: -12, drift: -12 },
 ];
 
 // 14 titik kilau cahaya putih hangat ultra-halus untuk siang
 const NOON_SHIMMER: ParticleConfig[] = [
-  { x: 8, y: 14, size: 3, opacity: 0.22, duration: 7.5, delay: 0, drift: 10, blur: 0.5 },
-  { x: 16, y: 28, size: 4, opacity: 0.15, duration: 9, delay: -3, drift: -8, blur: 1 },
-  { x: 26, y: 12, size: 2.5, opacity: 0.24, duration: 8, delay: -5, drift: 12, blur: 0.5 },
-  { x: 35, y: 34, size: 3.5, opacity: 0.14, duration: 10, delay: -2, drift: 8, blur: 1 },
-  { x: 44, y: 18, size: 3, opacity: 0.18, duration: 8.5, delay: -6, drift: -10, blur: 0.5 },
-  { x: 56, y: 10, size: 4.5, opacity: 0.12, duration: 11, delay: -1, drift: 12, blur: 1.5 },
-  { x: 64, y: 24, size: 3, opacity: 0.2, duration: 7.8, delay: -4, drift: -8, blur: 0.5 },
-  { x: 74, y: 16, size: 4, opacity: 0.16, duration: 9.2, delay: -7, drift: 10, blur: 1 },
-  { x: 82, y: 30, size: 2.5, opacity: 0.22, duration: 8.2, delay: -2.5, drift: -12, blur: 0.5 },
-  { x: 91, y: 18, size: 3.5, opacity: 0.18, duration: 9.8, delay: -5.5, drift: 8, blur: 1 },
-  { x: 11, y: 46, size: 3, opacity: 0.12, duration: 10.5, delay: -8, drift: 10, blur: 1 },
-  { x: 87, y: 44, size: 3.5, opacity: 0.14, duration: 9.5, delay: -3.5, drift: -10, blur: 1 },
-  { x: 70, y: 40, size: 2.5, opacity: 0.18, duration: 8.8, delay: -1.5, drift: 8, blur: 0.5 },
-  { x: 22, y: 42, size: 3, opacity: 0.13, duration: 10.2, delay: -6.5, drift: -8, blur: 1 },
+  { x: 8, y: 14, size: 6, opacity: 0.24, duration: 7.5, delay: 0, drift: 10 },
+  { x: 16, y: 28, size: 8, opacity: 0.17, duration: 9, delay: -3, drift: -8 },
+  { x: 26, y: 12, size: 5, opacity: 0.26, duration: 8, delay: -5, drift: 12 },
+  { x: 35, y: 34, size: 7, opacity: 0.16, duration: 10, delay: -2, drift: 8 },
+  { x: 44, y: 18, size: 6, opacity: 0.2, duration: 8.5, delay: -6, drift: -10 },
+  { x: 56, y: 10, size: 9, opacity: 0.14, duration: 11, delay: -1, drift: 12 },
+  { x: 64, y: 24, size: 6, opacity: 0.22, duration: 7.8, delay: -4, drift: -8 },
+  { x: 74, y: 16, size: 8, opacity: 0.18, duration: 9.2, delay: -7, drift: 10 },
+  { x: 82, y: 30, size: 5, opacity: 0.24, duration: 8.2, delay: -2.5, drift: -12 },
+  { x: 91, y: 18, size: 7, opacity: 0.2, duration: 9.8, delay: -5.5, drift: 8 },
+  { x: 11, y: 46, size: 6, opacity: 0.14, duration: 10.5, delay: -8, drift: 10 },
+  { x: 87, y: 44, size: 7, opacity: 0.16, duration: 9.5, delay: -3.5, drift: -10 },
+  { x: 70, y: 40, size: 5, opacity: 0.2, duration: 8.8, delay: -1.5, drift: 8 },
+  { x: 22, y: 42, size: 6, opacity: 0.15, duration: 10.2, delay: -6.5, drift: -8 },
 ];
 
 // 20 partikel debu senja diagonal + 3 siluet burung kecil jauh
 const DUSK_DUST: ParticleConfig[] = [
-  { x: 4, y: 22, size: 3.5, opacity: 0.3, duration: 14, delay: 0, drift: 26, blur: 1 },
-  { x: 10, y: 48, size: 4.5, opacity: 0.22, duration: 18, delay: -5, drift: 30, blur: 1.5 },
-  { x: 16, y: 72, size: 3, opacity: 0.34, duration: 13, delay: -2, drift: 22, blur: 0.5 },
-  { x: 22, y: 36, size: 5, opacity: 0.2, duration: 19, delay: -9, drift: 28, blur: 2 },
-  { x: 28, y: 60, size: 3.5, opacity: 0.28, duration: 15, delay: -4, drift: 24, blur: 1 },
-  { x: 34, y: 80, size: 4, opacity: 0.26, duration: 16, delay: -11, drift: 28, blur: 1 },
-  { x: 40, y: 28, size: 3, opacity: 0.22, duration: 17, delay: -6, drift: 24, blur: 1 },
-  { x: 46, y: 66, size: 5, opacity: 0.24, duration: 18.5, delay: -1, drift: 32, blur: 1.5 },
-  { x: 52, y: 44, size: 3.5, opacity: 0.3, duration: 14.5, delay: -7, drift: 26, blur: 1 },
-  { x: 58, y: 76, size: 4, opacity: 0.28, duration: 15.5, delay: -3, drift: 24, blur: 1 },
-  { x: 64, y: 20, size: 3, opacity: 0.2, duration: 16.5, delay: -10, drift: 22, blur: 1 },
-  { x: 70, y: 54, size: 5.5, opacity: 0.18, duration: 20, delay: -8, drift: 30, blur: 2 },
-  { x: 76, y: 70, size: 3.5, opacity: 0.34, duration: 13.5, delay: -4.5, drift: 26, blur: 0.5 },
-  { x: 82, y: 38, size: 4, opacity: 0.24, duration: 16, delay: -12, drift: 28, blur: 1.5 },
-  { x: 88, y: 62, size: 3, opacity: 0.3, duration: 14, delay: -2.5, drift: 24, blur: 1 },
-  { x: 94, y: 82, size: 4.5, opacity: 0.22, duration: 17.5, delay: -6.5, drift: 26, blur: 1.5 },
-  { x: 14, y: 86, size: 3, opacity: 0.26, duration: 15, delay: -8.5, drift: 22, blur: 1 },
-  { x: 48, y: 84, size: 4, opacity: 0.24, duration: 16.5, delay: -5.5, drift: 24, blur: 1 },
-  { x: 68, y: 88, size: 3.5, opacity: 0.28, duration: 14.5, delay: -13, drift: 26, blur: 1 },
-  { x: 84, y: 24, size: 3, opacity: 0.22, duration: 18, delay: -3.5, drift: 24, blur: 1 },
+  { x: 4, y: 22, size: 7, opacity: 0.32, duration: 14, delay: 0, drift: 26 },
+  { x: 10, y: 48, size: 9, opacity: 0.24, duration: 18, delay: -5, drift: 30 },
+  { x: 16, y: 72, size: 5.5, opacity: 0.36, duration: 13, delay: -2, drift: 22 },
+  { x: 22, y: 36, size: 10, opacity: 0.22, duration: 19, delay: -9, drift: 28 },
+  { x: 28, y: 60, size: 7, opacity: 0.3, duration: 15, delay: -4, drift: 24 },
+  { x: 34, y: 80, size: 8, opacity: 0.28, duration: 16, delay: -11, drift: 28 },
+  { x: 40, y: 28, size: 6, opacity: 0.24, duration: 17, delay: -6, drift: 24 },
+  { x: 46, y: 66, size: 10, opacity: 0.26, duration: 18.5, delay: -1, drift: 32 },
+  { x: 52, y: 44, size: 7, opacity: 0.32, duration: 14.5, delay: -7, drift: 26 },
+  { x: 58, y: 76, size: 8, opacity: 0.3, duration: 15.5, delay: -3, drift: 24 },
+  { x: 64, y: 20, size: 6, opacity: 0.22, duration: 16.5, delay: -10, drift: 22 },
+  { x: 70, y: 54, size: 11, opacity: 0.2, duration: 20, delay: -8, drift: 30 },
+  { x: 76, y: 70, size: 6.5, opacity: 0.36, duration: 13.5, delay: -4.5, drift: 26 },
+  { x: 82, y: 38, size: 8, opacity: 0.26, duration: 16, delay: -12, drift: 28 },
+  { x: 88, y: 62, size: 6, opacity: 0.32, duration: 14, delay: -2.5, drift: 24 },
+  { x: 94, y: 82, size: 9, opacity: 0.24, duration: 17.5, delay: -6.5, drift: 26 },
+  { x: 14, y: 86, size: 6, opacity: 0.28, duration: 15, delay: -8.5, drift: 22 },
+  { x: 48, y: 84, size: 8, opacity: 0.26, duration: 16.5, delay: -5.5, drift: 24 },
+  { x: 68, y: 88, size: 7, opacity: 0.3, duration: 14.5, delay: -13, drift: 26 },
+  { x: 84, y: 24, size: 6, opacity: 0.24, duration: 18, delay: -3.5, drift: 24 },
 ];
 
 const DUSK_BIRDS: BirdConfig[] = [
@@ -195,33 +189,110 @@ const NIGHT_STARS: StarConfig[] = [
 
 // 12 kunang-kunang redup di sekitar dasar kubah & menara
 const NIGHT_FIREFLIES: ParticleConfig[] = [
-  { x: 14, y: 84, size: 3.5, opacity: 0.45, duration: 8.5, delay: 0, drift: 10, blur: 1 },
-  { x: 22, y: 78, size: 3, opacity: 0.38, duration: 10, delay: -3, drift: -8, blur: 1 },
-  { x: 30, y: 88, size: 4, opacity: 0.32, duration: 9.2, delay: -5, drift: 12, blur: 1.5 },
-  { x: 38, y: 82, size: 2.8, opacity: 0.42, duration: 7.8, delay: -2, drift: -10, blur: 0.8 },
-  { x: 46, y: 86, size: 3.5, opacity: 0.36, duration: 11, delay: -6, drift: 8, blur: 1 },
-  { x: 54, y: 79, size: 3, opacity: 0.44, duration: 8.8, delay: -1.5, drift: -12, blur: 1 },
-  { x: 62, y: 87, size: 3.8, opacity: 0.34, duration: 9.6, delay: -4.5, drift: 10, blur: 1.2 },
-  { x: 70, y: 81, size: 3, opacity: 0.4, duration: 8.2, delay: -7, drift: -9, blur: 1 },
-  { x: 78, y: 85, size: 3.5, opacity: 0.38, duration: 10.4, delay: -2.5, drift: 11, blur: 1 },
-  { x: 86, y: 77, size: 2.8, opacity: 0.44, duration: 9.0, delay: -5.5, drift: -8, blur: 0.8 },
-  { x: 92, y: 88, size: 3.5, opacity: 0.32, duration: 10.8, delay: -8, drift: -10, blur: 1.2 },
-  { x: 42, y: 74, size: 2.5, opacity: 0.36, duration: 9.4, delay: -3.8, drift: 9, blur: 0.8 },
+  { x: 14, y: 84, size: 7, opacity: 0.48, duration: 8.5, delay: 0, drift: 10 },
+  { x: 22, y: 78, size: 6, opacity: 0.4, duration: 10, delay: -3, drift: -8 },
+  { x: 30, y: 88, size: 8, opacity: 0.35, duration: 9.2, delay: -5, drift: 12 },
+  { x: 38, y: 82, size: 5.5, opacity: 0.44, duration: 7.8, delay: -2, drift: -10 },
+  { x: 46, y: 86, size: 7, opacity: 0.38, duration: 11, delay: -6, drift: 8 },
+  { x: 54, y: 79, size: 6, opacity: 0.46, duration: 8.8, delay: -1.5, drift: -12 },
+  { x: 62, y: 87, size: 7.5, opacity: 0.36, duration: 9.6, delay: -4.5, drift: 10 },
+  { x: 70, y: 81, size: 6, opacity: 0.42, duration: 8.2, delay: -7, drift: -9 },
+  { x: 78, y: 85, size: 7, opacity: 0.4, duration: 10.4, delay: -2.5, drift: 11 },
+  { x: 86, y: 77, size: 5.5, opacity: 0.46, duration: 9.0, delay: -5.5, drift: -8 },
+  { x: 92, y: 88, size: 7, opacity: 0.35, duration: 10.8, delay: -8, drift: -10 },
+  { x: 42, y: 74, size: 5, opacity: 0.38, duration: 9.4, delay: -3.8, drift: 9 },
 ];
 
-function particleStyle(p: ParticleConfig): CSSProperties {
+function particleStyle(p: ParticleConfig, colorRgb: string): CSSProperties {
   return {
     left: `${p.x}%`,
     top: `${p.y}%`,
     width: `${p.size}px`,
     height: `${p.size}px`,
+    background: `radial-gradient(circle, rgba(${colorRgb}, 0.95) 0%, rgba(${colorRgb}, 0.42) 45%, transparent 72%)`,
     animationDuration: `${p.duration}s`,
     animationDelay: `${p.delay}s`,
-    filter: p.blur ? `blur(${p.blur}px)` : undefined,
     "--p-opacity": p.opacity,
     "--p-drift": `${p.drift}px`,
   } as CSSProperties;
 }
+
+const HagiaSophiaSilhouette = memo(function HagiaSophiaSilhouette() {
+  return (
+    <svg
+      viewBox="0 0 1200 380"
+      preserveAspectRatio="xMidYMax slice"
+      className="absolute inset-x-0 bottom-0 h-64 w-full text-slate-900/[0.2] sm:h-80 dark:text-white/[0.12] sepia:text-amber-950/[0.2]"
+      fill="currentColor"
+    >
+      <defs>
+        <path
+          id="bq-minaret"
+          d="M-10 380V334H10V380ZM-5.5 334V176H5.5V334ZM-14 166H14V176H-14ZM-11 156H11V166H-11ZM-4.5 156V104H4.5V156ZM-7 104L0 60L7 104ZM-0.9 60V44H0.9V60Z"
+        />
+        <mask id="bq-windows">
+          <rect x="0" y="0" width="1200" height="380" fill="#fff" />
+          {Array.from({ length: 11 }).map((_, i) => (
+            <path
+              key={`d${i}`}
+              d={`M${492 + i * 21} 246v-20a4.5 4.5 0 0 1 9 0v20z`}
+              fill="#000"
+            />
+          ))}
+          {Array.from({ length: 12 }).map((_, i) => (
+            <path
+              key={`w${i}`}
+              d={`M${402 + i * 33} 318v-28a6.5 6.5 0 0 1 13 0v28z`}
+              fill="#000"
+            />
+          ))}
+          {Array.from({ length: 10 }).map((_, i) => (
+            <path
+              key={`u${i}`}
+              d={`M${424 + i * 35} 274v-16a5 5 0 0 1 10 0v16z`}
+              fill="#000"
+            />
+          ))}
+        </mask>
+      </defs>
+
+      <g opacity="0.55">
+        <use href="#bq-minaret" x="92" y="20" />
+        <use href="#bq-minaret" x="1108" y="20" />
+        <rect x="60" y="330" width="1080" height="50" />
+      </g>
+
+      <g opacity="0.85">
+        <use href="#bq-minaret" x="212" />
+        <use href="#bq-minaret" x="988" />
+        <use href="#bq-minaret" x="152" y="14" />
+        <use href="#bq-minaret" x="1048" y="14" />
+      </g>
+
+      <g mask="url(#bq-windows)">
+        <path d="M470 248A130 100 0 0 1 730 248Z" />
+        <rect x="470" y="246" width="260" height="30" />
+        <path d="M598 148h4v14h-4zM600 130a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z" />
+
+        <path d="M372 282A80 64 0 0 1 532 282Z" />
+        <path d="M296 300A52 40 0 0 1 400 300Z" />
+        <path d="M252 318A34 26 0 0 1 320 318Z" />
+        <path d="M668 282A80 64 0 0 1 828 282Z" />
+        <path d="M800 300A52 40 0 0 1 904 300Z" />
+        <path d="M880 318A34 26 0 0 1 948 318Z" />
+
+        <rect x="240" y="316" width="720" height="64" />
+        <rect x="360" y="268" width="480" height="60" />
+        <rect x="392" y="250" width="416" height="24" />
+        {[262, 330, 392, 808, 870, 938].map((x) => (
+          <path key={x} d={`M${x - 7} 380V312L${x} 304L${x + 7} 312V380Z`} />
+        ))}
+      </g>
+
+      <rect x="0" y="366" width="1200" height="14" />
+    </svg>
+  );
+});
 
 interface DynamicSkyBackgroundProps {
   hour: number;
@@ -229,24 +300,39 @@ interface DynamicSkyBackgroundProps {
   preview?: SkyPreview;
   schedule?: PrayerSchedule | null;
   offsetMinutes?: number;
+  animationMode?: BgAnimationMode;
 }
 
-export default function DynamicSkyBackground({
+function DynamicSkyBackground({
   hour,
   minute = 0,
   preview = "auto",
   schedule = null,
   offsetMinutes = 0,
+  animationMode = "on",
 }: DynamicSkyBackgroundProps) {
+  const [tabHidden, setTabHidden] = useState(false);
+
+  useEffect(() => {
+    const onVisChange = () => setTabHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => document.removeEventListener("visibilitychange", onVisChange);
+  }, []);
+
   const phase: SkyPhase =
     preview === "auto"
       ? getSkyPhaseByPrayerTimes(hour, minute, schedule, offsetMinutes)
       : preview;
 
+  const isPaused = tabHidden || animationMode === "eco";
+
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+      style={{ contain: "layout style paint" }}
+      className={`pointer-events-none fixed inset-0 -z-10 overflow-hidden ${
+        isPaused ? "sky-paused" : ""
+      }`}
     >
       {/* Gradien langit */}
       <div
@@ -256,18 +342,15 @@ export default function DynamicSkyBackground({
       {/* === SUBUH / PAGI === */}
       {phase === "pagi" && (
         <>
-          {/* Cahaya terbit samar bernapas pelan */}
           <div className="anim-sky-breath absolute inset-x-0 bottom-0 h-3/4 bg-[radial-gradient(ellipse_at_50%_95%,rgba(255,200,130,0.55),rgba(255,170,120,0.18)_45%,transparent_70%)]" />
-          {/* Kabut tipis di dasar siluet masjid */}
-          <div className="anim-sky-drift absolute bottom-[12%] -left-16 h-20 w-[85%] rounded-full bg-[linear-gradient(90deg,transparent,rgba(255,245,225,0.34),transparent)] blur-2xl dark:opacity-15" />
-          <div className="anim-sky-drift-slow absolute bottom-[4%] -right-12 h-16 w-[78%] rounded-full bg-[linear-gradient(90deg,transparent,rgba(255,232,195,0.28),transparent)] blur-2xl dark:opacity-10" />
-          {/* 20 partikel embun/debu cahaya keemasan */}
+          <div className="anim-sky-drift absolute bottom-[10%] -left-16 h-32 w-[90%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,245,225,0.3)_0%,rgba(255,245,225,0.12)_45%,transparent_72%)] dark:opacity-20" />
+          <div className="anim-sky-drift-slow absolute bottom-[2%] -right-12 h-28 w-[84%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,232,195,0.24)_0%,transparent_70%)] dark:opacity-15" />
           <div className="absolute inset-0">
             {MORNING_MOTES.map((p, idx) => (
               <span
                 key={`m-${idx}`}
-                style={particleStyle(p)}
-                className="anim-mote-rise absolute rounded-full bg-amber-200/90 opacity-0 dark:bg-amber-300/80"
+                style={particleStyle(p, "253,230,138")}
+                className="anim-mote-rise absolute rounded-full opacity-0"
               />
             ))}
           </div>
@@ -277,29 +360,27 @@ export default function DynamicSkyBackground({
       {/* === SIANG === */}
       {phase === "siang" && (
         <>
-          {/* Pendar matahari lembut di sudut kanan atas */}
           <div className="anim-sky-breath absolute -top-20 right-[-5rem] h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.72),rgba(255,247,210,0.28)_42%,transparent_72%)] dark:bg-[radial-gradient(circle,rgba(255,244,200,0.22),transparent_70%)]" />
-          {/* 3 berkas cahaya matahari miring (soft god rays) */}
-          <div className="anim-god-ray absolute -top-24 right-[10%] h-[75vh] w-24 bg-[linear-gradient(180deg,rgba(255,255,240,0.28),rgba(255,250,220,0.08)_55%,transparent)] blur-xl dark:opacity-35" />
+          {/* 3 berkas god rays lembut (soft gradient tanpa filter:blur) */}
+          <div className="anim-god-ray absolute -top-24 right-[10%] h-[75vh] w-32 bg-[linear-gradient(90deg,transparent,rgba(255,255,240,0.2),transparent),linear-gradient(180deg,rgba(255,255,240,0.22),rgba(255,250,220,0.06)_55%,transparent)] [mask-image:linear-gradient(180deg,black_0%,transparent_80%),linear-gradient(90deg,transparent_0%,black_45%,black_55%,transparent_100%)] [mask-composite:intersect] dark:opacity-35" />
           <div
             style={{ animationDelay: "-5s", animationDuration: "18s" }}
-            className="anim-god-ray absolute -top-20 right-[24%] h-[68vh] w-16 bg-[linear-gradient(180deg,rgba(255,255,240,0.22),rgba(255,250,220,0.05)_55%,transparent)] blur-2xl dark:opacity-25"
+            className="anim-god-ray absolute -top-20 right-[24%] h-[68vh] w-24 bg-[linear-gradient(180deg,rgba(255,255,240,0.18),rgba(255,250,220,0.04)_55%,transparent)] [mask-image:linear-gradient(180deg,black_0%,transparent_80%),linear-gradient(90deg,transparent_0%,black_40%,black_60%,transparent_100%)] [mask-composite:intersect] dark:opacity-25"
           />
           <div
             style={{ animationDelay: "-9s", animationDuration: "21s" }}
-            className="anim-god-ray absolute -top-28 right-[2%] h-[62vh] w-14 bg-[linear-gradient(180deg,rgba(255,255,240,0.18),transparent_65%)] blur-xl dark:opacity-20"
+            className="anim-god-ray absolute -top-28 right-[2%] h-[62vh] w-20 bg-[linear-gradient(180deg,rgba(255,255,240,0.15),transparent_65%)] [mask-image:linear-gradient(180deg,black_0%,transparent_80%),linear-gradient(90deg,transparent_0%,black_40%,black_60%,transparent_100%)] [mask-composite:intersect] dark:opacity-20"
           />
-          {/* 3 lapisan awan/kabut atmosfer tipis (parallax lambat) */}
-          <div className="anim-cloud-1 absolute top-[11%] -left-16 h-24 w-[78%] rounded-full bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.42),rgba(255,255,255,0.18),transparent)] blur-2xl dark:opacity-15" />
-          <div className="anim-cloud-2 absolute top-[24%] -right-12 h-20 w-[70%] rounded-full bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.34),transparent)] blur-2xl dark:opacity-10" />
-          <div className="anim-cloud-3 absolute top-[39%] left-[6%] h-16 w-[82%] rounded-full bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.24),transparent)] blur-3xl dark:opacity-10" />
-          {/* 14 titik kilau cahaya putih hangat ultra-halus */}
+          {/* 3 lapisan awan/kabut atmosfer parallax tanpa filter:blur */}
+          <div className="anim-cloud-1 absolute top-[9%] -left-16 h-32 w-[85%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.38)_0%,rgba(255,255,255,0.14)_45%,transparent_72%)] dark:opacity-15" />
+          <div className="anim-cloud-2 absolute top-[22%] -right-12 h-28 w-[76%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.3)_0%,rgba(255,255,255,0.1)_48%,transparent_74%)] dark:opacity-10" />
+          <div className="anim-cloud-3 absolute top-[36%] left-[4%] h-24 w-[88%] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.22)_0%,transparent_72%)] dark:opacity-10" />
           <div className="absolute inset-0">
             {NOON_SHIMMER.map((p, idx) => (
               <span
                 key={`n-${idx}`}
-                style={particleStyle(p)}
-                className="anim-sun-shimmer absolute rounded-full bg-amber-50/90 opacity-10"
+                style={particleStyle(p, "255,251,235")}
+                className="anim-sun-shimmer absolute rounded-full opacity-10"
               />
             ))}
           </div>
@@ -309,19 +390,16 @@ export default function DynamicSkyBackground({
       {/* === SORE / MAGHRIB === */}
       {phase === "sore" && (
         <>
-          {/* Pendar cahaya terbenam hangat di balik kubah */}
           <div className="anim-sky-breath absolute inset-x-0 bottom-10 h-3/4 bg-[radial-gradient(ellipse_at_72%_88%,rgba(255,150,70,0.6),rgba(240,100,100,0.2)_40%,transparent_68%)]" />
-          {/* 20 partikel debu senja diagonal */}
           <div className="absolute inset-0">
             {DUSK_DUST.map((p, idx) => (
               <span
                 key={`d-${idx}`}
-                style={particleStyle(p)}
-                className="anim-dusk-drift absolute rounded-full bg-amber-300/85 opacity-0"
+                style={particleStyle(p, "252,211,77")}
+                className="anim-dusk-drift absolute rounded-full opacity-0"
               />
             ))}
           </div>
-          {/* 3 siluet burung kecil sangat samar melintas lambat jauh di atas menara */}
           {DUSK_BIRDS.map((b, idx) => (
             <svg
               key={`b-${idx}`}
@@ -347,11 +425,8 @@ export default function DynamicSkyBackground({
       {/* === MALAM === */}
       {phase === "malam" && (
         <>
-          {/* Pendar halo lembut bulan sabit */}
           <div className="anim-sky-breath absolute top-6 right-[14%] h-28 w-28 rounded-full bg-[radial-gradient(circle,rgba(254,243,199,0.24),transparent_70%)]" />
-          {/* Bintang jatuh tipis sesekali (siklus ~15 detik) */}
           <div className="anim-shooting-star absolute top-[14%] right-[22%] h-[1.5px] w-20 rounded-full bg-gradient-to-l from-amber-100/85 via-white/40 to-transparent opacity-0" />
-          {/* Bulan sabit & 28 bintang berkelip staggered */}
           <svg
             viewBox="0 0 400 260"
             preserveAspectRatio="xMidYMin slice"
@@ -377,103 +452,21 @@ export default function DynamicSkyBackground({
               />
             ))}
           </svg>
-          {/* 12 kunang-kunang redup di sekitar dasar kubah & menara */}
           <div className="absolute inset-0">
             {NIGHT_FIREFLIES.map((p, idx) => (
               <span
                 key={`f-${idx}`}
-                style={particleStyle(p)}
-                className="anim-firefly absolute rounded-full bg-amber-200/90 opacity-15"
+                style={particleStyle(p, "253,230,138")}
+                className="anim-firefly absolute rounded-full opacity-15"
               />
             ))}
           </div>
         </>
       )}
 
-      {/* Siluet Hagia Sophia berlapis */}
-      <svg
-        viewBox="0 0 1200 380"
-        preserveAspectRatio="xMidYMax slice"
-        className="absolute inset-x-0 bottom-0 h-64 w-full text-slate-900/[0.2] sm:h-80 dark:text-white/[0.12] sepia:text-amber-950/[0.2]"
-        fill="currentColor"
-      >
-        <defs>
-          {/* Menara Ottoman ramping dengan balkon sherefe */}
-          <path
-            id="bq-minaret"
-            d="M-10 380V334H10V380ZM-5.5 334V176H5.5V334ZM-14 166H14V176H-14ZM-11 156H11V166H-11ZM-4.5 156V104H4.5V156ZM-7 104L0 60L7 104ZM-0.9 60V44H0.9V60Z"
-          />
-          <mask id="bq-windows">
-            <rect x="0" y="0" width="1200" height="380" fill="#fff" />
-            {/* Jendela lengkung drum kubah utama */}
-            {Array.from({ length: 11 }).map((_, i) => (
-              <path
-                key={`d${i}`}
-                d={`M${492 + i * 21} 246v-20a4.5 4.5 0 0 1 9 0v20z`}
-                fill="#000"
-              />
-            ))}
-            {/* Jendela dinding tengah (dua baris) */}
-            {Array.from({ length: 12 }).map((_, i) => (
-              <path
-                key={`w${i}`}
-                d={`M${402 + i * 33} 318v-28a6.5 6.5 0 0 1 13 0v28z`}
-                fill="#000"
-              />
-            ))}
-            {Array.from({ length: 10 }).map((_, i) => (
-              <path
-                key={`u${i}`}
-                d={`M${424 + i * 35} 274v-16a5 5 0 0 1 10 0v16z`}
-                fill="#000"
-              />
-            ))}
-          </mask>
-        </defs>
-
-        {/* Lapis belakang: menara jauh & sayap */}
-        <g opacity="0.55">
-          <use href="#bq-minaret" x="92" y="20" />
-          <use href="#bq-minaret" x="1108" y="20" />
-          <rect x="60" y="330" width="1080" height="50" />
-        </g>
-
-        {/* Lapis tengah: 4 menara */}
-        <g opacity="0.85">
-          <use href="#bq-minaret" x="212" />
-          <use href="#bq-minaret" x="988" />
-          <use href="#bq-minaret" x="152" y="14" />
-          <use href="#bq-minaret" x="1048" y="14" />
-        </g>
-
-        {/* Lapis depan: badan bangunan dengan jendela */}
-        <g mask="url(#bq-windows)">
-          {/* Kubah utama besar */}
-          <path d="M470 248A130 100 0 0 1 730 248Z" />
-          <rect x="470" y="246" width="260" height="30" />
-          <path d="M598 148h4v14h-4zM600 130a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z" />
-
-          {/* Semi-kubah bertingkat kiri */}
-          <path d="M372 282A80 64 0 0 1 532 282Z" />
-          <path d="M296 300A52 40 0 0 1 400 300Z" />
-          <path d="M252 318A34 26 0 0 1 320 318Z" />
-          {/* Semi-kubah bertingkat kanan */}
-          <path d="M668 282A80 64 0 0 1 828 282Z" />
-          <path d="M800 300A52 40 0 0 1 904 300Z" />
-          <path d="M880 318A34 26 0 0 1 948 318Z" />
-
-          {/* Badan dinding & penopang */}
-          <rect x="240" y="316" width="720" height="64" />
-          <rect x="360" y="268" width="480" height="60" />
-          <rect x="392" y="250" width="416" height="24" />
-          {[262, 330, 392, 808, 870, 938].map((x) => (
-            <path key={x} d={`M${x - 7} 380V312L${x} 304L${x + 7} 312V380Z`} />
-          ))}
-        </g>
-
-        {/* Garis tanah */}
-        <rect x="0" y="366" width="1200" height="14" />
-      </svg>
+      <HagiaSophiaSilhouette />
     </div>
   );
 }
+
+export default memo(DynamicSkyBackground);

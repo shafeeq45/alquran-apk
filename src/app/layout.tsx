@@ -8,6 +8,7 @@ const messiri = El_Messiri({
   subsets: ["latin", "arabic"],
   weight: ["600", "700"],
   variable: "--font-messiri",
+  display: "swap",
   fallback: ["Georgia", "serif"],
 });
 
@@ -15,18 +16,21 @@ const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-jakarta",
+  display: "swap",
 });
 
 const amiri = Amiri({
   subsets: ["arabic", "latin"],
   weight: ["400", "700"],
   variable: "--font-amiri",
+  display: "swap",
 });
 
 const scheherazade = Scheherazade_New({
   subsets: ["arabic", "latin"],
   weight: ["400", "700"],
   variable: "--font-scheherazade",
+  display: "swap",
 });
 
 export const metadata: Metadata = {

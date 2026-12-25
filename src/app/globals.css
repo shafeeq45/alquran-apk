@@ -238,31 +238,38 @@ html.sepia .hero-scrim {
 
 .anim-sky-breath {
   animation: skyBreath 9s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .anim-sky-drift {
   animation: skyDrift 24s ease-in-out infinite;
+  will-change: transform;
 }
 
 .anim-sky-drift-slow {
   animation: skyDrift 34s ease-in-out infinite reverse;
+  will-change: transform;
 }
 
 .anim-cloud-1 {
   animation: cloudParallax 30s ease-in-out infinite;
+  will-change: transform;
 }
 
 .anim-cloud-2 {
   animation: cloudParallax 44s ease-in-out -8s infinite reverse;
+  will-change: transform;
 }
 
 .anim-cloud-3 {
   animation: cloudParallax 56s ease-in-out -18s infinite;
+  will-change: transform;
 }
 
 .anim-god-ray {
   animation: godRaySway 14s ease-in-out infinite;
   transform-origin: top right;
+  will-change: transform, opacity;
 }
 
 .anim-star-twinkle {
@@ -276,36 +283,59 @@ html.sepia .hero-scrim {
 .anim-shooting-star {
   animation: shootingStar 15s ease-out 3s infinite;
   transform-origin: right center;
+  will-change: transform, opacity;
 }
 
 .anim-mote-rise {
   animation-name: moteRise;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
+  will-change: transform, opacity;
 }
 
 .anim-sun-shimmer {
   animation-name: sunShimmer;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
+  will-change: transform, opacity;
 }
 
 .anim-dusk-drift {
   animation-name: duskDrift;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
+  will-change: transform, opacity;
 }
 
 .anim-bird-flight {
   animation-name: birdFlight;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
+  will-change: transform, opacity;
 }
 
 .anim-firefly {
   animation-name: fireflyFloat;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.sky-paused .anim-sky-breath,
+.sky-paused .anim-sky-drift,
+.sky-paused .anim-sky-drift-slow,
+.sky-paused .anim-cloud-1,
+.sky-paused .anim-cloud-2,
+.sky-paused .anim-cloud-3,
+.sky-paused .anim-god-ray,
+.sky-paused .anim-star-twinkle,
+.sky-paused .anim-shooting-star,
+.sky-paused .anim-mote-rise,
+.sky-paused .anim-sun-shimmer,
+.sky-paused .anim-dusk-drift,
+.sky-paused .anim-bird-flight,
+.sky-paused .anim-firefly {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

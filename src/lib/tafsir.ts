@@ -59,6 +59,64 @@ export function getTafsirSourceMeta(sourceId: string): TafsirSourceOption {
 
 const memoryCache = new Map<string, SurahTafsir>();
 const STORAGE_PREFIX = "bilalquran_tafsir_v2_";
+const LRU_INDEX_KEY = "bilalquran_tafsir_lru_v1";
+const MAX_LOCAL_TAFSIR_CACHE = 4;
+
+function readLruIndex(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LRU_INDEX_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function touchAndPersistTafsir(key: string, data: SurahTafsir): void {
+  if (typeof window === "undefined") return;
+  const serialized = JSON.stringify(data);
+  const nextLru = readLruIndex().filter((k) => k !== key);
+  nextLru.push(key);
+
+  // Batasi maksimal 4 surat terbaru di localStorage (LRU)
+  while (nextLru.length > MAX_LOCAL_TAFSIR_CACHE) {
+    const oldest = nextLru.shift();
+    if (oldest) {
+      try {
+        window.localStorage.removeItem(`${STORAGE_PREFIX}${oldest}`);
+      } catch {
+        // Abaikan error storage
+      }
+    }
+  }
+
+  try {
+    window.localStorage.setItem(`${STORAGE_PREFIX}${key}`, serialized);
+    window.localStorage.setItem(LRU_INDEX_KEY, JSON.stringify(nextLru));
+  } catch {
+    // Jika kuota penuh, bersihkan cache lama lalu coba sekali lagi
+    while (nextLru.length > 1) {
+      const oldest = nextLru.shift();
+      if (oldest) {
+        try {
+          window.localStorage.removeItem(`${STORAGE_PREFIX}${oldest}`);
+        } catch {
+          // Abaikan
+        }
+      }
+    }
+    try {
+      window.localStorage.setItem(`${STORAGE_PREFIX}${key}`, serialized);
+      window.localStorage.setItem(LRU_INDEX_KEY, JSON.stringify(nextLru));
+    } catch {
+      // Abaikan jika tetap tidak muat; data tetap ada di memoryCache
+    }
+  }
+}
 
 function makeCacheKey(sourceId: TafsirSourceId, nomor: number): string {
   return `${sourceId}_${nomor}`;
@@ -160,16 +218,7 @@ export async function fetchSurahTafsir(
 
   const key = makeCacheKey(sourceId, clamped);
   memoryCache.set(key, result);
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(
-        `${STORAGE_PREFIX}${key}`,
-        JSON.stringify(result)
-      );
-    } catch {
-      // Abaikan jika kuota localStorage penuh
-    }
-  }
+  touchAndPersistTafsir(key, result);
   return result;
 }
 

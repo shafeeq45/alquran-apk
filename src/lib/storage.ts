@@ -17,6 +17,7 @@ export type ArabicFontSize = number;
 export type ReadingViewMode = "list" | "mushaf";
 export type MushafLayoutMode = "15lines" | "free";
 export type SkyPreview = "auto" | "pagi" | "siang" | "sore" | "malam";
+export type BgAnimationMode = "on" | "eco";
 export type SwipeDirection = "rtl" | "ltr";
 export type AlarmMode = "notif" | "soft" | "adhan";
 export type BookmarkColor = "emerald" | "amber" | "sky" | "rose" | "violet";
@@ -64,6 +65,7 @@ const KEYS = {
   READING_VIEW: "alquran_reading_view",
   LAST_MUSHAF_PAGE: "bilalquran_last_mushaf_page",
   SKY_PREVIEW: "bilalquran_sky_preview",
+  BG_ANIMATION: "bilalquran_bg_animation",
   QARI: "alquran_qari",
   PREFERRED_AYAT_QARI: "bilalquran_preferred_ayat_qari",
   PRAYER_LOCATION: "alquran_prayer_location",
@@ -488,6 +490,27 @@ export function saveSkyPreview(preview: SkyPreview): void {
   if (!isBrowser()) return;
   try {
     window.localStorage.setItem(KEYS.SKY_PREVIEW, preview);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredBgAnimation(): BgAnimationMode {
+  if (!isBrowser()) return "on";
+  try {
+    return window.localStorage.getItem(KEYS.BG_ANIMATION) === "eco"
+      ? "eco"
+      : "on";
+  } catch {
+    return "on";
+  }
+}
+
+export function saveBgAnimation(mode: BgAnimationMode): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.BG_ANIMATION, mode);
     notifyStorageChange();
   } catch {
     // Ignore storage errors

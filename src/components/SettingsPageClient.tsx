@@ -10,6 +10,7 @@ import {
 } from "@/lib/tajweed";
 import {
   getStoredArabicSize,
+  getStoredBgAnimation,
   getStoredReadingView,
   getStoredShowLatin,
   getStoredShowTajweed,
@@ -17,6 +18,7 @@ import {
   getStoredSkyPreview,
   getStoredSwipeDirection,
   getStoredTheme,
+  saveBgAnimation,
   saveReadingView,
   saveShowLatin,
   saveShowTajweed,
@@ -26,6 +28,7 @@ import {
   saveTheme,
   subscribeStorage,
   type ArabicFontSize,
+  type BgAnimationMode,
   type ReadingViewMode,
   type SkyPreview,
   type SwipeDirection,
@@ -85,6 +88,11 @@ export default function SettingsPageClient() {
     subscribeStorage,
     getStoredSkyPreview,
     () => "auto"
+  );
+  const bgAnimation = useSyncExternalStore<BgAnimationMode>(
+    subscribeStorage,
+    getStoredBgAnimation,
+    () => "on"
   );
 
   const handleTheme = (mode: ThemeMode) => {
@@ -322,6 +330,36 @@ export default function SettingsPageClient() {
           <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
             &ldquo;Otomatis&rdquo; mengikuti jam lokal kota terpilih.
           </p>
+
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-200/70 pt-3 dark:border-white/[0.06]">
+            <div>
+              <p className="text-xs font-semibold text-slate-800 sepia:text-[#2b241c] dark:text-slate-200">
+                Animasi Latar
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Pilih Hemat untuk menghentikan gerak partikel di HP.
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-1.5">
+              {(
+                [
+                  { id: "on", label: "Aktif" },
+                  { id: "eco", label: "Hemat" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => saveBgAnimation(opt.id)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    bgAnimation === opt.id ? OPTION_ON : OPTION_OFF
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
 
         {/* Info & Sumber Data */}
