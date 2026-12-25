@@ -50,6 +50,8 @@ import DynamicSkyBackground, {
 } from "./DynamicSkyBackground";
 import LiveClockBlock from "./LiveClockBlock";
 import MobileBottomNav from "./MobileBottomNav";
+import PwaInstallGuideModal from "./PwaInstallGuideModal";
+import { usePwaInstall } from "@/lib/usePwaInstall";
 
 // Lazy load modal/sheet berat agar JS awal halaman "/" lebih ringan
 const CalmModeModal = dynamic(() => import("./CalmModeModal"), { ssr: false });
@@ -229,6 +231,8 @@ export default function HomeClient() {
   const [dailyAyat, setDailyAyat] = useState<DailyAyatData | null>(null);
   const [copiedAyat, setCopiedAyat] = useState(false);
   const [openingAyat, setOpeningAyat] = useState(false);
+  const { showInstallUi, guideMode, triggerInstall, closeGuide } =
+    usePwaInstall();
 
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const didSwipeRef = useRef(false);
@@ -684,9 +688,37 @@ export default function HomeClient() {
           bookmarkCount={activeBookmarks.length}
           onOpenCalmMode={handleOpenCalmMode}
         />
+
+        {/* 1 baris tipis serasi tema di paling bawah aliran scroll (hilang saat standalone) */}
+        {showInstallUi && (
+          <div className="mx-auto mt-3 flex max-w-sm justify-center pb-2 sm:max-w-md">
+            <button
+              type="button"
+              onClick={() => void triggerInstall()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white/40 px-4 py-1.5 text-[11.5px] font-medium text-slate-700 backdrop-blur-md transition hover:border-teal-600/40 hover:bg-white/65 sepia:border-[#a65a3c]/25 sepia:bg-[#fbf5e6]/55 sepia:text-[#3b2f24] dark:border-white/[0.1] dark:bg-[#181b1e]/45 dark:text-slate-300 dark:hover:border-teal-400/40 dark:hover:text-teal-200"
+            >
+              <svg
+                className="h-3.5 w-3.5 text-teal-700 dark:text-teal-300"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              </svg>
+              <span>Pasang ke Layar Utama</span>
+            </button>
+          </div>
+        )}
       </main>
 
       <MobileBottomNav active="home" />
+
+      <PwaInstallGuideModal mode={guideMode} onClose={closeGuide} />
 
       {showCalmMode && (
         <CalmModeModal

@@ -37,7 +37,9 @@ import {
 import ArabicFontSizeControl from "./ArabicFontSizeControl";
 import MobileBottomNav from "./MobileBottomNav";
 import OfflineManagerCard from "./OfflineManagerCard";
+import PwaInstallGuideModal from "./PwaInstallGuideModal";
 import { applyThemeClass } from "./ThemeToggle";
+import { usePwaInstall } from "@/lib/usePwaInstall";
 
 const OPTION_BASE =
   "rounded-xl border py-2.5 px-2 text-xs font-semibold transition";
@@ -95,6 +97,8 @@ export default function SettingsPageClient() {
     getStoredBgAnimation,
     () => "on"
   );
+  const { showInstallUi, guideMode, triggerInstall, closeGuide } =
+    usePwaInstall();
 
   const handleTheme = (mode: ThemeMode) => {
     applyThemeClass(mode);
@@ -363,6 +367,29 @@ export default function SettingsPageClient() {
           </div>
         </section>
 
+        {/* Pasang BilalQur'an di HP (otomatis hilang saat sudah standalone) */}
+        {showInstallUi && (
+          <section className={SECTION_CLASS}>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]">
+                  Pasang BilalQur&apos;an di HP
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Akses cepat dari layar utama tanpa bilah alamat browser.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void triggerInstall()}
+                className="shrink-0 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-teal-700"
+              >
+                Pasang
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* Mode Offline (IndexedDB + Service Worker) */}
         <OfflineManagerCard />
 
@@ -404,6 +431,7 @@ export default function SettingsPageClient() {
       </main>
 
       <MobileBottomNav active="home" />
+      <PwaInstallGuideModal mode={guideMode} onClose={closeGuide} />
     </div>
   );
 }
