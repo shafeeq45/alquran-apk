@@ -358,6 +358,12 @@ export default function SurahOfflineDownloadModal({
           </span>
         </div>
 
+        {nothingSelected && !downloading && (
+          <p className="text-center text-[11px] text-amber-700 dark:text-amber-300">
+            Centang Tafsir atau Audio di atas untuk mengunduh.
+          </p>
+        )}
+
         {downloading && (
           <div className="space-y-1">
             <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-300">

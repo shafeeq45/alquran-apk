@@ -183,6 +183,94 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
   return data;
 }
 
+/**
+ * Mengunduh seluruh 604 halaman Mushaf dalam 1 request tunggal
+ * (https://api.alquran.cloud/v1/quran/quran-uthmani) untuk menghindari
+ * rate-limit HTTP 429 pada request per-halaman.
+ */
+export async function downloadAllMushafPagesBulk(
+  onProgress?: (savedCount: number, total: number) => void
+): Promise<number> {
+  const res = await fetch("https://api.alquran.cloud/v1/quran/quran-uthmani");
+  if (!res.ok) {
+    throw new Error(`Gagal memuat paket 604 halaman (${res.status}).`);
+  }
+
+  const json = (await res.json()) as {
+    data?: {
+      surahs?: {
+        number: number;
+        name: string;
+        englishName: string;
+        revelationType: string;
+        ayahs: {
+          number: number;
+          text: string;
+          numberInSurah: number;
+          juz: number;
+          page: number;
+        }[];
+      }[];
+    };
+  };
+
+  const surahs = json.data?.surahs;
+  if (!Array.isArray(surahs) || surahs.length < 114) {
+    throw new Error("Data Al-Qur'an massal tidak lengkap.");
+  }
+
+  const pageMap = new Map<number, MushafAyah[]>();
+  for (const s of surahs) {
+    const officialName = getOfficialSurahName(s.number, s.englishName);
+    const revType = s.revelationType === "Meccan" ? "Mekah" : "Madinah";
+    for (const a of s.ayahs) {
+      let cleanText = a.text.replace(/^\uFEFF/, "").trim();
+      const isSurahStart = a.numberInSurah === 1;
+      if (
+        isSurahStart &&
+        s.number !== 1 &&
+        s.number !== 9 &&
+        cleanText.startsWith(BISMILLAH_PREFIX)
+      ) {
+        cleanText = cleanText.slice(BISMILLAH_PREFIX.length).trim();
+      }
+      const list = pageMap.get(a.page) ?? [];
+      list.push({
+        globalNumber: a.number,
+        numberInSurah: a.numberInSurah,
+        text: cleanText,
+        juz: a.juz,
+        surahNumber: s.number,
+        surahArabicName: s.name,
+        surahLatinName: officialName,
+        revelationType: revType,
+        isSurahStart,
+      });
+      pageMap.set(a.page, list);
+    }
+  }
+
+  let saved = 0;
+  const total = pageMap.size;
+  for (const [pageNum, ayahs] of pageMap.entries()) {
+    if (ayahs.length === 0) continue;
+    const pageData: MushafPageData = {
+      page: pageNum,
+      juz: ayahs[0].juz,
+      primarySurahName: ayahs[0].surahLatinName,
+      ayahs,
+    };
+    memoryCache.set(pageNum, pageData);
+    await idbSet("mushafPages", pageNum, pageData);
+    saved += 1;
+    if (onProgress && (saved % 20 === 0 || saved === total)) {
+      onProgress(saved, total);
+    }
+  }
+
+  return saved;
+}
+
 const tajweedMemoryCache = new Map<number, Record<number, string>>();
 
 /**

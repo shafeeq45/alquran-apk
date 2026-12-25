@@ -30,6 +30,69 @@ export interface Mushaf15PageData {
   lines: MushafLine[];
 }
 
+// Format ringkas di IndexedDB (~8–9 KB/halaman vs 52 KB mentah)
+interface CompactMushaf15Record {
+  v: 2;
+  p: number; // page
+  j: number; // juz
+  s: number; // primarySurahNumber
+  // [lineNumber, words: [id, text, isEnd(0|1), surahNumber, ayahNumber, tajweedText?][], startsSurahNumber?]
+  l: [number, [number, string, 0 | 1, number, number, string?][], number?][];
+}
+
+function packCompact(data: Mushaf15PageData): CompactMushaf15Record {
+  return {
+    v: 2,
+    p: data.page,
+    j: data.juz,
+    s: data.primarySurahNumber,
+    l: data.lines.map((line) => [
+      line.lineNumber,
+      line.words.map((w) =>
+        w.tajweedText
+          ? [w.id, w.text, w.charType === "end" ? 1 : 0, w.surahNumber, w.ayahNumber, w.tajweedText]
+          : [w.id, w.text, w.charType === "end" ? 1 : 0, w.surahNumber, w.ayahNumber]
+      ),
+      line.startsSurah?.surahNumber,
+    ]),
+  };
+}
+
+function unpackCompact(raw: CompactMushaf15Record | Mushaf15PageData): Mushaf15PageData | null {
+  if ("v" in raw && raw.v === 2 && Array.isArray(raw.l)) {
+    return {
+      page: raw.p,
+      juz: raw.j,
+      primarySurahNumber: raw.s,
+      primarySurahName: getOfficialSurahName(raw.s, `Surah ${raw.s}`),
+      lines: raw.l.map(([lineNumber, words, startNum]) => ({
+        lineNumber,
+        words: words.map(([id, text, isEnd, surahNumber, ayahNumber, tajweedText]) => ({
+          id,
+          text,
+          tajweedText,
+          charType: isEnd === 1 ? "end" : "word",
+          surahNumber,
+          ayahNumber,
+          verseKey: `${surahNumber}:${ayahNumber}`,
+        })),
+        startsSurah: startNum
+          ? {
+              surahNumber: startNum,
+              surahName: getOfficialSurahName(startNum, `Surah ${startNum}`),
+              revelationType: "",
+              showBismillah: startNum !== 1 && startNum !== 9,
+            }
+          : undefined,
+      })),
+    };
+  }
+  if ("page" in raw && Array.isArray(raw.lines)) {
+    return raw;
+  }
+  return null;
+}
+
 const memoryCache = new Map<number, Mushaf15PageData>();
 const STORAGE_PREFIX = "bilalquran_m15_v2_p_";
 
@@ -55,6 +118,7 @@ export function getCachedMushaf15Page(page: number): Mushaf15PageData | null {
 /**
  * Mengambil tata letak Mushaf Madinah 15 baris asli per halaman (1–604)
  * menggunakan metadata `line_number` resmi dari API publik Quran.com v4.
+ * Disimpan dalam format ringkas (~9 KB/halaman) di IndexedDB.
  */
 export async function fetchMushaf15Page(
   page: number
@@ -63,10 +127,16 @@ export async function fetchMushaf15Page(
   const cached = getCachedMushaf15Page(clamped);
   if (cached) return cached;
 
-  const idbCached = await idbGet<Mushaf15PageData>("mushaf15Pages", clamped);
-  if (idbCached && idbCached.page === clamped && Array.isArray(idbCached.lines)) {
-    memoryCache.set(clamped, idbCached);
-    return idbCached;
+  const idbRaw = await idbGet<CompactMushaf15Record | Mushaf15PageData>(
+    "mushaf15Pages",
+    clamped
+  );
+  if (idbRaw) {
+    const unpacked = unpackCompact(idbRaw);
+    if (unpacked && unpacked.page === clamped) {
+      memoryCache.set(clamped, unpacked);
+      return unpacked;
+    }
   }
 
   const res = await fetch(
@@ -112,7 +182,6 @@ export async function fetchMushaf15Page(
       if (!ln || ln < 1 || ln > 15) continue;
 
       if (v.verse_number === 1 && i === 0) {
-        // Catat awal surat tepat di baris sebelum ayat 1 (jika tersedia)
         surahStarts.set(ln, {
           surahNumber: v.chapter_id,
           surahName: getOfficialSurahName(v.chapter_id, `Surah ${v.chapter_id}`),
@@ -164,6 +233,6 @@ export async function fetchMushaf15Page(
   };
 
   memoryCache.set(clamped, data);
-  void idbSet("mushaf15Pages", clamped, data);
+  void idbSet("mushaf15Pages", clamped, packCompact(data));
   return data;
 }

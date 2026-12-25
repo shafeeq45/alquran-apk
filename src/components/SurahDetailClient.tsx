@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -24,6 +24,7 @@ import { fetchSurahTajweedMap } from "@/lib/mushaf";
 import {
   getFullSurahAudioUrl,
   getQariMeta,
+  getSurahDetail,
   QARI_LIST,
   resolveAyatAudio,
   sanitizeArabicText,
@@ -153,8 +154,38 @@ function AyatOrnamentMarker({ number }: { number: number }) {
   );
 }
 
-export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
+export default function SurahDetailClient({
+  surah: initialSurah,
+}: SurahDetailClientProps) {
+  const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [surah, setSurah] = useState<SurahDetail>(initialSurah);
+
+  // Sinkronisasi offline shell: jika SW menyajikan shell /surat/1 saat membuka /surat/5,
+  // baca nomor surat dari URL browser aktif lalu muat surat sebenarnya dari IndexedDB.
+  useEffect(() => {
+    const match = pathname?.match(/^\/surat\/(\d+)/);
+    const urlNomor = match ? Number(match[1]) : initialSurah.nomor;
+    if (
+      !Number.isInteger(urlNomor) ||
+      urlNomor < 1 ||
+      urlNomor > 114 ||
+      urlNomor === surah.nomor
+    ) {
+      return;
+    }
+    let cancelled = false;
+    getSurahDetail(urlNomor)
+      .then((loaded) => {
+        if (!cancelled) setSurah(loaded);
+      })
+      .catch(() => {
+        // Biarkan tetap tampil jika surat target belum ada di cache & sedang offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname, initialSurah.nomor, surah.nomor]);
   const [highlightedAyat, setHighlightedAyat] = useState<number | null>(null);
   const [selectedMushafAyat, setSelectedMushafAyat] = useState<number | null>(
     null

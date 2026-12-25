@@ -20,6 +20,7 @@ import {
   getCachedMushaf15Page,
   type Mushaf15PageData,
 } from "@/lib/mushafLines";
+import { idbGet, requestPersistentStorage } from "@/lib/offlineDb";
 import { getSurahDetail } from "@/lib/quran";
 import {
   getStoredArabicSize,
@@ -139,6 +140,11 @@ export default function MushafPageClient({
   const [retryToken, setRetryToken] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [jumpInput, setJumpInput] = useState(String(initialPage));
+  const [isPageOfflineSaved, setIsPageOfflineSaved] = useState(false);
+  const [showPageDownloadModal, setShowPageDownloadModal] = useState(false);
+  const [dlIncludeTafsir, setDlIncludeTafsir] = useState(false);
+  const [dlBusy, setDlBusy] = useState(false);
+  const [dlNote, setDlNote] = useState<string | null>(null);
 
   // Popover Ayat (Terjemahan | Tafsir)
   const [selectedAyah, setSelectedAyah] = useState<SelectedAyahRef | null>(
@@ -236,6 +242,67 @@ export default function MushafPageClient({
     getStoredLastMushafPage,
     () => 1
   );
+
+  // Sinkronisasi offline shell: jika SW menyajikan shell /halaman/1 saat membuka /halaman/N,
+  // baca nomor halaman dari pathname browser aktif.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const match = window.location.pathname.match(/^\/halaman\/(\d+)/);
+    const urlPage = match ? Number(match[1]) : initialPage;
+    if (
+      Number.isInteger(urlPage) &&
+      urlPage >= 1 &&
+      urlPage <= 604 &&
+      urlPage !== initialPage
+    ) {
+      const t = window.setTimeout(() => goToPage(urlPage), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [initialPage, goToPage]);
+
+  // Cek status apakah halaman aktif (Teks + 15 Baris) sudah tersimpan di IndexedDB
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      idbGet("mushafPages", page),
+      idbGet("mushaf15Pages", page),
+    ]).then(([pFree, p15]) => {
+      if (!cancelled) setIsPageOfflineSaved(Boolean(pFree && p15));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [page]);
+
+  const handleDownloadCurrentPage = async () => {
+    if (dlBusy) return;
+    setDlBusy(true);
+    setDlNote("Menyimpan halaman ini ke penyimpanan offline...");
+    try {
+      await requestPersistentStorage();
+      const [pFree, p15] = await Promise.all([
+        fetchMushafPage(page),
+        fetchMushaf15Page(page),
+      ]);
+      setData(pFree);
+      setLineData(p15);
+      setLineFallbackNote(null);
+      if (dlIncludeTafsir) {
+        const sNum = p15.primarySurahNumber ?? pFree.ayahs[0]?.surahNumber ?? 1;
+        await fetchSurahTafsir(sNum, "kemenag-id");
+      }
+      setIsPageOfflineSaved(true);
+      setDlNote("Halaman ini tersimpan lengkap (Teks + 15 Baris)!");
+      window.setTimeout(() => {
+        setShowPageDownloadModal(false);
+        setDlNote(null);
+      }, 900);
+    } catch {
+      setDlNote("Gagal menyimpan halaman. Periksa koneksi internet.");
+    } finally {
+      setDlBusy(false);
+    }
+  };
 
   // 1. Muat data halaman Teks Bebas (digunakan untuk fallback, Tajwid, & metadata)
   useEffect(() => {
@@ -555,6 +622,36 @@ export default function MushafPageClient({
 
             <button
               type="button"
+              onClick={() => {
+                setDlNote(null);
+                setShowPageDownloadModal(true);
+              }}
+              aria-label={`Unduh halaman ${page} untuk offline`}
+              title={
+                isPageOfflineSaved
+                  ? "Halaman tersimpan offline (Teks + 15 Baris)"
+                  : "Simpan halaman ini untuk offline"
+              }
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                isPageOfflineSaved
+                  ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : "border-stone-200/90 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:text-[#2b241c] dark:border-white/[0.08] dark:text-slate-300"
+              }`}
+            >
+              {isPageOfflineSaved ? (
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              ) : (
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                  <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => saveLastMushafPage(page)}
               aria-label="Tandai halaman ini"
               title={isBookmarked ? "Halaman ditandai" : "Tandai halaman ini"}
@@ -601,11 +698,6 @@ export default function MushafPageClient({
 
       {/* Container Portrait proporsional menyerupai buku Mushaf (max-w-[490px] di tablet/desktop) */}
       <main className="animate-bilal-intro mx-auto max-w-[490px] px-2 pt-2.5 sm:px-0 sm:pt-4">
-        {mushafLayout === "15lines" && lineFallbackNote && (
-          <p className="mb-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
-            {lineFallbackNote}
-          </p>
-        )}
         {mushafLayout === "free" && showTajweed && tajweedStatus && (
           <p className="mb-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
             {tajweedStatus}
@@ -989,6 +1081,68 @@ export default function MushafPageClient({
         </div>
       )}
 
+      {/* Modal Unduh Halaman Ini */}
+      {showPageDownloadModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Unduh Halaman ${page}`}
+          onClick={() => {
+            if (!dlBusy) setShowPageDownloadModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]"
+          >
+            <h3 className="text-sm font-bold">
+              Simpan Halaman {page} untuk Offline
+            </h3>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              Menyimpan teks Mushaf + tata letak <strong>15 Baris Asli</strong>{" "}
+              halaman {page} ({activeSurahName}) ke dalam aplikasi (±14 KB).
+            </p>
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3 py-2 text-xs sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.08] dark:bg-[#111315]">
+              <span className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={dlIncludeTafsir}
+                  disabled={dlBusy}
+                  onChange={(e) => setDlIncludeTafsir(e.target.checked)}
+                  className="h-4 w-4 accent-teal-600"
+                />
+                <span>Sertakan Tafsir {activeSurahName}</span>
+              </span>
+              <span className="text-[11px] text-slate-500">±35 KB</span>
+            </label>
+            {dlNote && (
+              <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                {dlNote}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={dlBusy}
+                onClick={() => setShowPageDownloadModal(false)}
+                className="rounded-lg border border-stone-200 px-3.5 py-1.5 text-xs font-semibold dark:border-white/[0.08]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={dlBusy}
+                onClick={handleDownloadCurrentPage}
+                className="rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
+              >
+                {dlBusy ? "Menyimpan..." : "Unduh Sekarang"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal Pengaturan Cepat */}
       {showSettings && (
         <div
@@ -1038,6 +1192,21 @@ export default function MushafPageClient({
                   Teks Bebas
                 </button>
               </div>
+              {mushafLayout === "15lines" && lineFallbackNote && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+                  <span>Data 15 baris halaman ini belum tersimpan offline.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSettings(false);
+                      setShowPageDownloadModal(true);
+                    }}
+                    className="shrink-0 rounded-lg bg-teal-600 px-2.5 py-1 text-[10.5px] font-semibold text-white"
+                  >
+                    Unduh
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Saklar Tajwid Warna (selalu tampil di mode 15 Baris maupun Teks Bebas) */}

@@ -1,4 +1,4 @@
-const CACHE_NAME = "bilalquran-shell-v2";
+const CACHE_NAME = "bilalquran-shell-v3";
 const CORE_ASSETS = [
   "/",
   "/quran",
@@ -49,6 +49,8 @@ async function matchDynamicShell(request, url) {
   const cachedPath = await caches.match(url.pathname);
   if (cachedPath) return cachedPath;
 
+  // Fallback shell generik: client component membaca nomor aktif dari pathname URL
+  // lalu memuat data yang tepat dari IndexedDB agar tidak pernah menampilkan surat/halaman salah.
   if (url.pathname.startsWith("/halaman/")) {
     const shell = await caches.match("/halaman/1");
     if (shell) return shell;
@@ -74,21 +76,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigasi HTML: network-first dengan fallback shell rute dinamis (/halaman/*, /surat/*)
+  // Navigasi HTML: network-first, simpan per URL tepat (jangan timpa /surat/1 dengan surat lain)
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, copy);
-              if (url.pathname.startsWith("/halaman/")) {
-                cache.put("/halaman/1", response.clone());
-              } else if (url.pathname.startsWith("/surat/")) {
-                cache.put("/surat/1", response.clone());
-              }
-            });
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
           return response;
         })

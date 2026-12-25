@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchMushafPage } from "@/lib/mushaf";
+import { JUZ_LIST } from "@/lib/juz";
+import {
+  downloadAllMushafPagesBulk,
+  fetchMushafPage,
+  JUZ_START_PAGES,
+} from "@/lib/mushaf";
+import { fetchMushaf15Page } from "@/lib/mushafLines";
 import {
   clearAllOfflineAudio,
   deleteOfflineAudio,
@@ -27,14 +33,16 @@ import CustomPicker, { type CustomPickerGroup } from "./CustomPicker";
 
 type DownloadTask = "none" | "quran" | "tafsir" | "audio" | "juz30";
 type DeleteScope = "text" | "tafsir" | "audio" | "all";
-
-interface FailedItem {
-  id: number;
-  reason: string;
-}
+type TextScope = "all" | "juz" | "surah" | "page";
+type TafsirScope = "all" | "juz" | "surah";
 
 const CARD_CLASS =
   "rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]";
+
+const TAB_ON =
+  "border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300";
+const TAB_OFF =
+  "border-stone-200 bg-stone-50 text-slate-600 sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.08] dark:bg-[#111315] dark:text-slate-300";
 
 function formatBytes(bytes: number | null, prefix = ""): string {
   if (bytes === null || bytes <= 0) return "0 KB";
@@ -44,29 +52,51 @@ function formatBytes(bytes: number | null, prefix = ""): string {
   return `${prefix}${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function parsePageRange(raw: string): number[] {
+  const trimmed = raw.trim();
+  const range = trimmed.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+  if (range) {
+    const a = Math.max(1, Math.min(604, Number(range[1])));
+    const b = Math.max(1, Math.min(604, Number(range[2])));
+    const start = Math.min(a, b);
+    const end = Math.max(a, b);
+    const out: number[] = [];
+    for (let p = start; p <= end; p++) out.push(p);
+    return out;
+  }
+  const single = Number(trimmed);
+  if (Number.isInteger(single) && single >= 1 && single <= 604) {
+    return [single];
+  }
+  return [];
+}
+
 async function fetchWithRetry(
   fn: () => Promise<unknown>,
   maxRetries = 3
-): Promise<{ ok: boolean; reason?: string }> {
+): Promise<boolean> {
   const delays = [600, 1400, 2800];
-  let lastReason = "Koneksi terputus";
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       await fn();
-      return { ok: true };
-    } catch (err) {
-      lastReason = err instanceof Error ? err.message : "Timeout / 429";
+      return true;
+    } catch {
       if (attempt < maxRetries) {
         await new Promise((r) => window.setTimeout(r, delays[attempt] ?? 2500));
       }
     }
   }
-  return { ok: false, reason: lastReason };
+  return false;
 }
 
 const SURAH_OPTIONS = Array.from({ length: 114 }, (_, i) => ({
   id: String(i + 1),
   label: `${i + 1}. ${SURAH_NAMES_ID[i + 1] ?? `Surat ${i + 1}`}`,
+}));
+
+const JUZ_OPTIONS = JUZ_LIST.map((j) => ({
+  id: String(j.juz),
+  label: `Juz ${j.juz} (${j.startSurahName} – ${j.endSurahName})`,
 }));
 
 const OFFLINE_QARI_GROUPS: CustomPickerGroup[] = [
@@ -95,10 +125,22 @@ export default function OfflineManagerCard() {
   const [task, setTask] = useState<DownloadTask>("none");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [textNote, setTextNote] = useState<string | null>(null);
-  const [failedPages, setFailedPages] = useState<FailedItem[]>([]);
   const [tafsirNote, setTafsirNote] = useState<string | null>(null);
   const [audioNote, setAudioNote] = useState<string | null>(null);
 
+  // Cakupan granular Teks Al-Qur'an
+  const [textScope, setTextScope] = useState<TextScope>("all");
+  const [textJuz, setTextJuz] = useState("30");
+  const [textSurah, setTextSurah] = useState("1");
+  const [textPageRange, setTextPageRange] = useState("1-20");
+  const [include15Lines, setInclude15Lines] = useState(true);
+
+  // Cakupan granular Tafsir ID
+  const [tafsirScope, setTafsirScope] = useState<TafsirScope>("all");
+  const [tafsirJuz, setTafsirJuz] = useState("30");
+  const [tafsirSurah, setTafsirSurah] = useState("1");
+
+  // Audio Murottal Offline
   const [selectedQori, setSelectedQori] = useState<QariKey>("05");
   const [selectedSurah, setSelectedSurah] = useState("1");
   const [singleAudioEst, setSingleAudioEst] = useState<{
@@ -152,7 +194,6 @@ export default function OfflineManagerCard() {
     }
   }, [playingMeta]);
 
-  // Hitung estimasi MB untuk pasangan (qori, surat) terpilih
   useEffect(() => {
     let cancelled = false;
     const surahNum = Number(selectedSurah) || 1;
@@ -168,117 +209,219 @@ export default function OfflineManagerCard() {
     () => [{ label: "Pilih Surat", accent: "sky", options: SURAH_OPTIONS }],
     []
   );
+  const juzPickerGroups = useMemo<CustomPickerGroup[]>(
+    () => [{ label: "Pilih Juz (1–30)", accent: "emerald", options: JUZ_OPTIONS }],
+    []
+  );
 
-  // 1. Unduh Teks Al-Qur'an (114 surat + 604 halaman, concurrency 2, jeda 300ms, retry 3x)
-  const handleDownloadQuran = async () => {
+  // Estimasi ukuran Teks Al-Qur'an sesuai cakupan
+  const textEstBytes = useMemo(() => {
+    const per15 = include15Lines ? 9_500 : 0;
+    if (textScope === "all") return 5_800_000 + (include15Lines ? 5_600_000 : 0);
+    if (textScope === "juz") return 20 * (5_000 + per15) + 90_000;
+    if (textScope === "surah") return 30_000 + (include15Lines ? 25_000 : 0);
+    const pages = parsePageRange(textPageRange);
+    return Math.max(1, pages.length) * (5_000 + per15);
+  }, [textScope, textPageRange, include15Lines]);
+
+  const tafsirEstBytes = useMemo(() => {
+    if (tafsirScope === "all") return 4_100_000;
+    if (tafsirScope === "juz") {
+      const j = JUZ_LIST.find((x) => String(x.juz) === tafsirJuz);
+      const count = j ? Math.max(1, j.endSurah - j.startSurah + 1) : 4;
+      return count * 36_000;
+    }
+    return 36_000;
+  }, [tafsirScope, tafsirJuz]);
+
+  // 1. Unduh Teks Al-Qur'an (Granular atau Bulk 604 halaman tunggal anti-429)
+  const handleDownloadText = async () => {
     if (task !== "none") return;
     cancelRef.current = false;
     setTask("quran");
-    setFailedPages([]);
     setTextNote("Menyiapkan unduhan teks Al-Qur'an...");
     await requestPersistentStorage();
 
     try {
-      const existingSurahs = new Set(
-        (await getOfflineKeys("surahs")).map((k) => Number(k))
-      );
-      const existingPages = new Set(
-        (await getOfflineKeys("mushafPages")).map((k) => Number(k))
-      );
+      if (textScope === "all") {
+        // Langkah 1: Unduh 604 halaman Mushaf dalam 1 request tunggal (anti-429!)
+        setTextNote("Mengunduh paket lengkap 604 halaman Mushaf...");
+        setProgress({ done: 5, total: 100 });
+        await downloadAllMushafPagesBulk((saved, total) => {
+          setProgress({
+            done: 5 + Math.round((saved / total) * 35),
+            total: 100,
+          });
+        });
 
-      const surahQueue = Array.from({ length: 114 }, (_, i) => i + 1).filter(
-        (n) => !existingSurahs.has(n)
-      );
-      const pageQueue = Array.from({ length: 604 }, (_, i) => i + 1).filter(
-        (p) => !existingPages.has(p)
-      );
+        // Langkah 2: Unduh 114 surat equran.id (Arab, Latin, Terjemahan ID)
+        const existingSurahs = new Set(
+          (await getOfflineKeys("surahs")).map((k) => Number(k))
+        );
+        const surahQueue = Array.from({ length: 114 }, (_, i) => i + 1).filter(
+          (n) => !existingSurahs.has(n)
+        );
+        if (surahQueue.length > 0) {
+          setTextNote("Mengunduh teks & terjemahan 114 surat...");
+          let doneS = 0;
+          for (let i = 0; i < surahQueue.length; i += 3) {
+            if (cancelRef.current) break;
+            const chunk = surahQueue.slice(i, i + 3);
+            await Promise.all(
+              chunk.map(async (n) => {
+                await fetchWithRetry(() => getSurahDetail(n), 2);
+                doneS += 1;
+              })
+            );
+            setProgress({
+              done: 40 + Math.round((doneS / surahQueue.length) * (include15Lines ? 20 : 60)),
+              total: 100,
+            });
+            await new Promise((r) => window.setTimeout(r, 150));
+          }
+        }
 
-      const total = surahQueue.length + pageQueue.length;
-      if (total === 0) {
+        // Langkah 3 (opsional): Unduh 604 halaman 15 Baris Asli (ringkas ~9 KB/hal)
+        if (include15Lines && !cancelRef.current) {
+          const existing15 = new Set(
+            (await getOfflineKeys("mushaf15Pages")).map((k) => Number(k))
+          );
+          const q15 = Array.from({ length: 604 }, (_, i) => i + 1).filter(
+            (p) => !existing15.has(p)
+          );
+          if (q15.length > 0) {
+            setTextNote(`Mengunduh tata letak 15 Baris Asli (${q15.length} hal)...`);
+            let done15 = 0;
+            for (let i = 0; i < q15.length; i += 3) {
+              if (cancelRef.current) break;
+              const chunk = q15.slice(i, i + 3);
+              await Promise.all(
+                chunk.map(async (p) => {
+                  await fetchWithRetry(() => fetchMushaf15Page(p), 2);
+                  done15 += 1;
+                })
+              );
+              setProgress({
+                done: 60 + Math.round((done15 / q15.length) * 40),
+                total: 100,
+              });
+              await new Promise((r) => window.setTimeout(r, 180));
+            }
+          }
+        }
+
+        const [afterS, afterP, after15] = await Promise.all([
+          getOfflineKeys("surahs"),
+          getOfflineKeys("mushafPages"),
+          getOfflineKeys("mushaf15Pages"),
+        ]);
         await refreshAll();
-        setTextNote("Selesai! Seluruh 114 surat & 604 halaman tersimpan offline.");
-        setTask("none");
-        return;
-      }
+        if (cancelRef.current) {
+          setTextNote("Unduhan dijeda. Klik Lanjutkan kapan saja.");
+        } else if (afterS.length >= 114 && afterP.length >= 604) {
+          setTextNote(
+            include15Lines
+              ? `Selesai! 114/114 surat, 604/604 halaman & ${after15.length}/604 tata letak 15 baris siap offline.`
+              : "Selesai! 114/114 surat & 604/604 halaman siap dibaca offline."
+          );
+        } else {
+          setTextNote(
+            `Tersimpan ${afterS.length}/114 surat & ${afterP.length}/604 halaman. Klik Lanjutkan untuk melengkapi.`
+          );
+        }
+      } else if (textScope === "juz") {
+        const jNum = Number(textJuz) || 30;
+        const jPages = JUZ_START_PAGES.find((j) => j.juz === jNum);
+        const jMeta = JUZ_LIST.find((j) => j.juz === jNum);
+        const pages: number[] = [];
+        if (jPages) {
+          for (let p = jPages.startPage; p <= jPages.endPage; p++) pages.push(p);
+        }
+        const surahs: number[] = [];
+        if (jMeta) {
+          for (let s = jMeta.startSurah; s <= jMeta.endSurah; s++) surahs.push(s);
+        }
+        const total = pages.length + surahs.length;
+        let done = 0;
+        setProgress({ done: 0, total });
+        setTextNote(`Mengunduh Juz ${jNum} (${pages.length} halaman)...`);
 
-      let done = 0;
-      const fails: FailedItem[] = [];
-      setProgress({ done: 0, total });
-
-      const runQueue = async (
-        items: number[],
-        worker: (id: number) => Promise<unknown>,
-        trackFailure: boolean
-      ) => {
-        for (let i = 0; i < items.length; i += 2) {
-          if (cancelRef.current) return false;
-          const chunk = items.slice(i, i + 2);
+        for (let i = 0; i < pages.length; i += 2) {
+          if (cancelRef.current) break;
+          const chunk = pages.slice(i, i + 2);
           await Promise.all(
-            chunk.map(async (id) => {
-              const res = await fetchWithRetry(() => worker(id), 3);
-              if (!res.ok && trackFailure) {
-                fails.push({ id, reason: res.reason ?? "Gagal dimuat" });
+            chunk.map(async (p) => {
+              await fetchWithRetry(() => fetchMushafPage(p), 2);
+              if (include15Lines) {
+                await fetchWithRetry(() => fetchMushaf15Page(p), 2);
               }
               done += 1;
-              setProgress({ done: Math.min(done, total), total });
+              setProgress({ done, total });
             })
           );
-          await new Promise((r) => window.setTimeout(r, 300));
+          await new Promise((r) => window.setTimeout(r, 250));
         }
-        return true;
-      };
-
-      const okSurah = await runQueue(
-        surahQueue,
-        (n) => getSurahDetail(n),
-        false
-      );
-      if (!okSurah) {
+        for (const s of surahs) {
+          if (cancelRef.current) break;
+          await fetchWithRetry(() => getSurahDetail(s), 2);
+          done += 1;
+          setProgress({ done, total });
+        }
         await refreshAll();
-        setTextNote("Unduhan dijeda. Klik Lanjutkan kapan saja.");
-        setTask("none");
-        return;
-      }
-
-      const okPage = await runQueue(
-        pageQueue,
-        async (p) => {
-          const data = await fetchMushafPage(p);
-          if (!data || !Array.isArray(data.ayahs) || data.ayahs.length === 0) {
-            throw new Error("Format tidak valid");
-          }
-        },
-        true
-      );
-
-      const [afterSurahs, afterPages] = await Promise.all([
-        getOfflineKeys("surahs"),
-        getOfflineKeys("mushafPages"),
-      ]);
-      await refreshAll();
-      setFailedPages(fails);
-
-      const missingS = Math.max(0, 114 - afterSurahs.length);
-      const missingP = Math.max(0, 604 - afterPages.length);
-
-      if (!okPage) {
-        setTextNote("Unduhan dijeda. Klik Lanjutkan kapan saja.");
-      } else if (missingS === 0 && missingP === 0) {
-        setTextNote("Selesai! Seluruh 114 surat & 604 halaman siap dibaca offline.");
-      } else {
         setTextNote(
-          `Belum lengkap: tersisa ${missingS} surat & ${missingP} halaman.`
+          cancelRef.current
+            ? "Unduhan Juz dijeda."
+            : `Juz ${jNum} berhasil disimpan untuk offline!`
+        );
+      } else if (textScope === "surah") {
+        const sNum = Number(textSurah) || 1;
+        setProgress({ done: 30, total: 100 });
+        await fetchWithRetry(() => getSurahDetail(sNum), 2);
+        setProgress({ done: 100, total: 100 });
+        await refreshAll();
+        setTextNote(
+          `${getOfficialSurahName(sNum, `Surat ${sNum}`)} berhasil disimpan offline!`
+        );
+      } else {
+        const pages = parsePageRange(textPageRange);
+        if (pages.length === 0) {
+          setTextNote("Masukkan nomor halaman (mis. 128) atau rentang (mis. 1-20).");
+          setTask("none");
+          return;
+        }
+        let done = 0;
+        setProgress({ done: 0, total: pages.length });
+        for (let i = 0; i < pages.length; i += 2) {
+          if (cancelRef.current) break;
+          const chunk = pages.slice(i, i + 2);
+          await Promise.all(
+            chunk.map(async (p) => {
+              await fetchWithRetry(() => fetchMushafPage(p), 2);
+              if (include15Lines) {
+                await fetchWithRetry(() => fetchMushaf15Page(p), 2);
+              }
+              done += 1;
+              setProgress({ done, total: pages.length });
+            })
+          );
+          await new Promise((r) => window.setTimeout(r, 250));
+        }
+        await refreshAll();
+        setTextNote(
+          cancelRef.current
+            ? "Unduhan halaman dijeda."
+            : `${done} halaman berhasil disimpan untuk offline!`
         );
       }
     } catch {
       await refreshAll();
-      setTextNote("Sebagian data gagal diunduh. Periksa koneksi & coba lagi.");
+      setTextNote("Gagal mengunduh sebagian data. Periksa koneksi & coba lagi.");
     } finally {
       setTask("none");
     }
   };
 
-  // 2. Unduh Tafsir Kemenag (114 surat)
+  // 2. Unduh Tafsir Kemenag (Per Surat / Per Juz / Semua 114)
   const handleDownloadTafsir = async () => {
     if (task !== "none") return;
     cancelRef.current = false;
@@ -290,12 +433,24 @@ export default function OfflineManagerCard() {
       const existing = new Set(
         (await getOfflineKeys("tafsirKemenag")).map((k) => Number(k))
       );
-      const queue = Array.from({ length: 114 }, (_, i) => i + 1).filter(
-        (n) => !existing.has(n)
-      );
 
+      let targetList: number[] = [];
+      if (tafsirScope === "all") {
+        targetList = Array.from({ length: 114 }, (_, i) => i + 1);
+      } else if (tafsirScope === "juz") {
+        const jMeta = JUZ_LIST.find((j) => String(j.juz) === tafsirJuz);
+        if (jMeta) {
+          for (let s = jMeta.startSurah; s <= jMeta.endSurah; s++) {
+            targetList.push(s);
+          }
+        }
+      } else {
+        targetList = [Number(tafsirSurah) || 1];
+      }
+
+      const queue = targetList.filter((n) => !existing.has(n));
       if (queue.length === 0) {
-        setTafsirNote("Selesai! Seluruh 114 Tafsir Kemenag RI tersimpan offline.");
+        setTafsirNote("Tafsir untuk cakupan ini sudah tersimpan offline.");
         setTask("none");
         return;
       }
@@ -304,37 +459,27 @@ export default function OfflineManagerCard() {
       setProgress({ done: 0, total: queue.length });
 
       for (let i = 0; i < queue.length; i += 2) {
-        if (cancelRef.current) {
-          await refreshAll();
-          setTafsirNote("Unduhan tafsir dijeda. Klik Lanjutkan kapan saja.");
-          setTask("none");
-          return;
-        }
+        if (cancelRef.current) break;
         const chunk = queue.slice(i, i + 2);
         await Promise.all(
           chunk.map(async (n) => {
-            await fetchWithRetry(() => fetchSurahTafsir(n, "kemenag-id"), 3);
+            await fetchWithRetry(() => fetchSurahTafsir(n, "kemenag-id"), 2);
             done += 1;
-            setProgress({
-              done: Math.min(done, queue.length),
-              total: queue.length,
-            });
+            setProgress({ done, total: queue.length });
           })
         );
-        await new Promise((r) => window.setTimeout(r, 280));
+        await new Promise((r) => window.setTimeout(r, 220));
       }
 
-      const afterKeys = await getOfflineKeys("tafsirKemenag");
       await refreshAll();
-      const missing = Math.max(0, 114 - afterKeys.length);
-      setTafsirNote(
-        missing === 0
-          ? "Selesai! Seluruh 114 Tafsir Kemenag RI siap offline."
-          : `Belum lengkap: tersisa ${missing} surat tafsir. Klik Lanjutkan saat online.`
-      );
+      if (cancelRef.current) {
+        setTafsirNote("Unduhan tafsir dijeda.");
+      } else {
+        setTafsirNote(`Berhasil menyimpan ${done} surat Tafsir Kemenag offline!`);
+      }
     } catch {
       await refreshAll();
-      setTafsirNote("Sebagian tafsir gagal diunduh. Coba lanjutkan saat online.");
+      setTafsirNote("Sebagian tafsir gagal diunduh. Coba ulangi saat online.");
     } finally {
       setTask("none");
     }
@@ -375,7 +520,7 @@ export default function OfflineManagerCard() {
     }
   };
 
-  // 3b. Unduh Paket Juz 30 (78–114) setelah konfirmasi
+  // 3b. Unduh Paket Juz 30 (78–114)
   const handleDownloadJuz30 = async () => {
     setConfirmJuz30(false);
     if (task !== "none") return;
@@ -477,7 +622,6 @@ export default function OfflineManagerCard() {
         idbClearStore("tajweedPages"),
         idbClearStore("tajweedSurahs"),
       ]);
-      setFailedPages([]);
       setTextNote("Data teks Al-Qur'an offline telah dihapus.");
     } else if (scope === "tafsir") {
       await idbClearStore("tafsirKemenag");
@@ -487,7 +631,6 @@ export default function OfflineManagerCard() {
       setAudioNote("Semua audio murottal offline telah dihapus.");
     } else {
       await idbClearAll();
-      setFailedPages([]);
       setTextNote("Seluruh data offline telah dibersihkan.");
       setTafsirNote(null);
       setAudioNote(null);
@@ -502,11 +645,6 @@ export default function OfflineManagerCard() {
 
   const pct =
     progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
-  const missingPages = stats ? Math.max(0, 604 - stats.mushafPages) : 0;
-  const missingSurahs = stats ? Math.max(0, 114 - stats.surahs) : 0;
-  const quranComplete =
-    stats !== null && missingSurahs === 0 && missingPages === 0;
-  const tafsirComplete = stats !== null && stats.tafsirKemenag >= 114;
   const totalCategoryBytes = stats
     ? stats.textBytes + stats.tafsirBytes + stats.audioBytes
     : 0;
@@ -540,7 +678,7 @@ export default function OfflineManagerCard() {
         </span>
       </div>
 
-      {/* KARTU 1: Teks Al-Qur'an Offline */}
+      {/* KARTU 1: Teks Al-Qur'an Offline (Granular) */}
       <section className={`${CARD_CLASS} space-y-3`}>
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -548,7 +686,7 @@ export default function OfflineManagerCard() {
               1. Teks Al-Qur&apos;an Offline
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Arab, Latin, Terjemahan ID &amp; 604 halaman Mushaf.
+              Arab, Latin, Terjemahan ID, 604 halaman &amp; 15 Baris Asli.
             </p>
           </div>
           <span className="shrink-0 rounded-md bg-stone-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 sepia:bg-[#f4ecd8] dark:bg-white/[0.06] dark:text-slate-300">
@@ -556,25 +694,99 @@ export default function OfflineManagerCard() {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-stone-200/70 bg-stone-50/70 p-2.5 text-center text-[11px] sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.06] dark:bg-[#111315]">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-stone-200/70 bg-stone-50/70 p-2 text-center text-[10.5px] sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.06] dark:bg-[#111315]">
           <div>
-            <p className="font-mono text-sm font-bold text-slate-900 dark:text-[#f1f0ea]">
+            <p className="font-mono text-xs font-bold text-slate-900 dark:text-[#f1f0ea]">
               {stats ? `${stats.surahs}/114` : "—"}
             </p>
             <p className="text-slate-500 dark:text-slate-400">Surat</p>
           </div>
           <div>
-            <p className="font-mono text-sm font-bold text-slate-900 dark:text-[#f1f0ea]">
+            <p className="font-mono text-xs font-bold text-slate-900 dark:text-[#f1f0ea]">
               {stats ? `${stats.mushafPages}/604` : "—"}
             </p>
-            <p className="text-slate-500 dark:text-slate-400">Halaman</p>
+            <p className="text-slate-500 dark:text-slate-400">Hal. Teks</p>
+          </div>
+          <div>
+            <p className="font-mono text-xs font-bold text-teal-700 dark:text-teal-400">
+              {stats ? `${stats.mushaf15Pages}/604` : "—"}
+            </p>
+            <p className="text-slate-500 dark:text-slate-400">15 Baris</p>
           </div>
         </div>
+
+        {/* Pemilih Cakupan Teks */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {(
+            [
+              { id: "page", label: "Halaman" },
+              { id: "juz", label: "Per Juz" },
+              { id: "surah", label: "Per Surat" },
+              { id: "all", label: "Semua" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setTextScope(opt.id)}
+              className={`rounded-lg border py-1.5 text-[11px] font-semibold transition ${
+                textScope === opt.id ? TAB_ON : TAB_OFF
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {textScope === "page" && (
+          <input
+            type="text"
+            value={textPageRange}
+            onChange={(e) => setTextPageRange(e.target.value)}
+            placeholder="Contoh: 128 atau 1-20"
+            className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium outline-none focus:border-teal-500 sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.08] dark:bg-[#111315] dark:text-[#f1f0ea]"
+          />
+        )}
+        {textScope === "juz" && (
+          <CustomPicker
+            value={textJuz}
+            onChange={setTextJuz}
+            groups={juzPickerGroups}
+            ariaLabel="Pilih Juz untuk unduhan teks"
+            title="Pilih Juz"
+            compact
+          />
+        )}
+        {textScope === "surah" && (
+          <CustomPicker
+            value={textSurah}
+            onChange={setTextSurah}
+            groups={surahPickerGroups}
+            ariaLabel="Pilih Surat untuk unduhan teks"
+            title="Pilih Surat"
+            compact
+          />
+        )}
+
+        {textScope !== "surah" && (
+          <label className="flex cursor-pointer items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+            <span className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={include15Lines}
+                onChange={(e) => setInclude15Lines(e.target.checked)}
+                className="h-3.5 w-3.5 accent-teal-600"
+              />
+              <span>Sertakan Tata Letak 15 Baris Asli</span>
+            </span>
+            <span className="text-[10.5px] text-slate-400">±9 KB/hal</span>
+          </label>
+        )}
 
         {task === "quran" && progress.total > 0 && (
           <div className="space-y-1">
             <div className="flex justify-between text-[11px] text-slate-600 dark:text-slate-300">
-              <span>Mengunduh teks Al-Qur&apos;an...</span>
+              <span>{textNote ?? "Mengunduh..."}</span>
               <span className="font-mono font-semibold">{pct}%</span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-white/10">
@@ -598,45 +810,21 @@ export default function OfflineManagerCard() {
           <button
             type="button"
             disabled={task !== "none"}
-            onClick={handleDownloadQuran}
+            onClick={handleDownloadText}
             className="w-full rounded-xl bg-teal-600 py-2 text-xs font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
           >
-            {quranComplete
-              ? "Teks Al-Qur'an Lengkap 100%"
-              : missingPages > 0 && stats && stats.surahs >= 114
-              ? `Coba Lagi ${missingPages} Halaman Tersisa`
-              : stats && (stats.surahs > 0 || stats.mushafPages > 0)
-              ? "Lanjutkan Unduh Teks Al-Qur'an"
-              : "Unduh Teks Al-Qur'an (±6 MB)"}
+            Unduh Teks ({formatBytes(textEstBytes, "±")})
           </button>
         )}
 
-        {textNote && (
+        {task !== "quran" && textNote && (
           <p className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
             {textNote}
           </p>
         )}
-
-        {failedPages.length > 0 && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-800 dark:text-amber-300">
-            <p className="font-semibold">
-              {failedPages.length} halaman gagal diunduh (rate-limit/timeout):
-            </p>
-            <p className="mt-0.5 font-mono text-[10.5px]">
-              Hal.{" "}
-              {failedPages
-                .slice(0, 12)
-                .map((f) => f.id)
-                .join(", ")}
-              {failedPages.length > 12
-                ? ` (+${failedPages.length - 12} lainnya)`
-                : ""}
-            </p>
-          </div>
-        )}
       </section>
 
-      {/* KARTU 2: Tafsir Al-Qur'an (Kemenag ID) */}
+      {/* KARTU 2: Tafsir Al-Qur'an (Kemenag ID, Granular) */}
       <section className={`${CARD_CLASS} space-y-3`}>
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -660,6 +848,48 @@ export default function OfflineManagerCard() {
             {stats ? `${stats.tafsirKemenag}/114 surat` : "—"}
           </span>
         </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          {(
+            [
+              { id: "surah", label: "Per Surat" },
+              { id: "juz", label: "Per Juz" },
+              { id: "all", label: "Semua (114)" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setTafsirScope(opt.id)}
+              className={`rounded-lg border py-1.5 text-[11px] font-semibold transition ${
+                tafsirScope === opt.id ? TAB_ON : TAB_OFF
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {tafsirScope === "surah" && (
+          <CustomPicker
+            value={tafsirSurah}
+            onChange={setTafsirSurah}
+            groups={surahPickerGroups}
+            ariaLabel="Pilih Surat untuk tafsir"
+            title="Pilih Surat"
+            compact
+          />
+        )}
+        {tafsirScope === "juz" && (
+          <CustomPicker
+            value={tafsirJuz}
+            onChange={setTafsirJuz}
+            groups={juzPickerGroups}
+            ariaLabel="Pilih Juz untuk tafsir"
+            title="Pilih Juz"
+            compact
+          />
+        )}
 
         {task === "tafsir" && progress.total > 0 && (
           <div className="space-y-1">
@@ -691,11 +921,7 @@ export default function OfflineManagerCard() {
             onClick={handleDownloadTafsir}
             className="w-full rounded-xl border border-teal-600/40 bg-teal-600/10 py-2 text-xs font-semibold text-teal-700 transition hover:bg-teal-600/20 disabled:opacity-50 dark:text-teal-300"
           >
-            {tafsirComplete
-              ? "Tafsir Kemenag ID Lengkap 100%"
-              : stats && stats.tafsirKemenag > 0
-              ? `Lanjutkan Tafsir (${114 - stats.tafsirKemenag} surat tersisa)`
-              : "Unduh Tafsir Kemenag ID (±4 MB)"}
+            Unduh Tafsir ID ({formatBytes(tafsirEstBytes, "±")})
           </button>
         )}
 
@@ -714,7 +940,7 @@ export default function OfflineManagerCard() {
               3. Audio Murottal Offline
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Simpan MP3 di dalam aplikasi (13 qori&apos; CORS-terverifikasi).
+              Simpan MP3 di dalam aplikasi (13 qori&apos; siap offline).
             </p>
           </div>
           <span className="shrink-0 rounded-md bg-stone-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-teal-700 sepia:bg-[#f4ecd8] dark:bg-white/[0.06] dark:text-teal-300">
