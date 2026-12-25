@@ -13,6 +13,12 @@ import {
 import { ALARM_TRIGGER_EVENT } from "@/lib/alarm";
 import { downloadSurahAudio } from "@/lib/audioDownload";
 import { getJuzForSurahAndAyat } from "@/lib/juz";
+import {
+  deleteOfflineAudio,
+  downloadAndSaveOfflineAudio,
+  findOfflineAlternativesForSurah,
+  getOfflineAudio,
+} from "@/lib/offlineAudio";
 import { fetchSurahTajweedMap } from "@/lib/mushaf";
 import {
   getFullSurahAudioUrl,
@@ -165,6 +171,18 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
   const [downloadingAudio, setDownloadingAudio] = useState(false);
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  const [isSavedOffline, setIsSavedOffline] = useState(false);
+  const [playingOffline, setPlayingOffline] = useState(false);
+  const offlineBlobUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (offlineBlobUrlRef.current) {
+        URL.revokeObjectURL(offlineBlobUrlRef.current);
+        offlineBlobUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const showLatin = useSyncExternalStore(
     subscribeStorage,
@@ -219,6 +237,16 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     getStoredQari,
     () => "05"
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    getOfflineAudio(qari, surah.nomor).then((rec) => {
+      if (!cancelled) setIsSavedOffline(Boolean(rec));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [qari, surah.nomor]);
   const preferredAyatQari = useSyncExternalStore<QariKey>(
     subscribeStorage,
     getStoredPreferredAyatQari,
@@ -433,9 +461,45 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   };
 
   const handleDownloadSurahAudio = async () => {
-    const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
-    if (!url || downloadingAudio) return;
+    if (downloadingAudio) return;
 
+    // Jika sudah tersimpan offline, klik lagi untuk menghapus dari penyimpanan lokal
+    if (isSavedOffline) {
+      await deleteOfflineAudio(qari, surah.nomor);
+      setIsSavedOffline(false);
+      setPlayingOffline(false);
+      setDownloadNote("Audio offline surat ini dihapus.");
+      window.setTimeout(() => setDownloadNote(null), 2800);
+      return;
+    }
+
+    const meta = getQariMeta(qari);
+    if (meta.supportsOfflineDownload) {
+      setDownloadingAudio(true);
+      setDownloadNote("Menyimpan audio ke dalam aplikasi...");
+      try {
+        await downloadAndSaveOfflineAudio(qari, surah.nomor, (loaded, total) => {
+          if (total > 0) {
+            const pct = Math.round((loaded / total) * 100);
+            setDownloadNote(`Mengunduh offline... ${pct}%`);
+          }
+        });
+        setIsSavedOffline(true);
+        setDownloadNote("Tersimpan Offline — bisa diputar tanpa internet!");
+        window.setTimeout(() => setDownloadNote(null), 3500);
+      } catch (err) {
+        setDownloadNote(
+          err instanceof Error ? err.message : "Gagal menyimpan audio offline."
+        );
+      } finally {
+        setDownloadingAudio(false);
+      }
+      return;
+    }
+
+    // Qori' equran.id belum mendukung CORS fetch ke IndexedDB -> fallback file tab
+    const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
+    if (!url) return;
     setDownloadingAudio(true);
     setDownloadNote(null);
     const res = await downloadSurahAudio(url, surah.nomor, surah.namaLatin);
@@ -446,8 +510,9 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       window.setTimeout(() => setDownloadNote(null), 3500);
     } else {
       setDownloadNote(
-        "Browser membatasi unduh langsung (CORS). Audio dibuka di tab baru."
+        `${meta.name} belum mendukung simpan offline di aplikasi (CORS). Pilih qori' mp3quran (mis. Maher Al-Muaiqly) untuk unduh offline.`
       );
+      window.setTimeout(() => setDownloadNote(null), 5000);
     }
   };
 
@@ -491,7 +556,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     });
   };
 
-  const handleToggleFullAudio = () => {
+  const handleToggleFullAudio = async () => {
     const fullEl = fullAudioRef.current;
     if (!fullEl) return;
 
@@ -501,6 +566,41 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     }
 
     stopAyatAudio();
+
+    // Prioritas Offline-First: cek IndexedDB sebelum streaming online
+    const offlineRecord = await getOfflineAudio(qari, surah.nomor);
+    if (offlineRecord) {
+      if (offlineBlobUrlRef.current) {
+        URL.revokeObjectURL(offlineBlobUrlRef.current);
+      }
+      const blobUrl = URL.createObjectURL(offlineRecord.blob);
+      offlineBlobUrlRef.current = blobUrl;
+      fullEl.src = blobUrl;
+      setPlayingOffline(true);
+      fullEl
+        .play()
+        .then(() => setIsFullPlaying(true))
+        .catch(() => setIsFullPlaying(false));
+      return;
+    }
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const alts = await findOfflineAlternativesForSurah(surah.nomor, qari);
+      setDownloadNote(
+        alts.length > 0
+          ? `Sedang offline. Surat ini tersedia offline dengan qori': ${alts[0].qoriName}.`
+          : "Sedang offline dan audio surat ini belum disimpan."
+      );
+      window.setTimeout(() => setDownloadNote(null), 4500);
+      return;
+    }
+
+    setPlayingOffline(false);
+    if (offlineBlobUrlRef.current) {
+      URL.revokeObjectURL(offlineBlobUrlRef.current);
+      offlineBlobUrlRef.current = null;
+    }
+
     const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
     if (!url) return;
 
@@ -514,7 +614,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       .catch(() => setIsFullPlaying(false));
   };
 
-  const handleQariChange = (nextQari: QariKey) => {
+  const handleQariChange = async (nextQari: QariKey) => {
     saveQari(nextQari);
 
     if (playingAyat !== null) {
@@ -524,16 +624,40 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     const fullEl = fullAudioRef.current;
     if (fullEl) {
       const wasPlaying = isFullPlaying;
+      fullEl.pause();
+      setFullCurrentTime(0);
+      setFullDuration(0);
+
+      const offlineRecord = await getOfflineAudio(nextQari, surah.nomor);
+      if (offlineRecord) {
+        if (offlineBlobUrlRef.current) {
+          URL.revokeObjectURL(offlineBlobUrlRef.current);
+        }
+        const blobUrl = URL.createObjectURL(offlineRecord.blob);
+        offlineBlobUrlRef.current = blobUrl;
+        fullEl.src = blobUrl;
+        setPlayingOffline(true);
+        if (wasPlaying) {
+          fullEl
+            .play()
+            .then(() => setIsFullPlaying(true))
+            .catch(() => setIsFullPlaying(false));
+        }
+        return;
+      }
+
+      setPlayingOffline(false);
+      if (offlineBlobUrlRef.current) {
+        URL.revokeObjectURL(offlineBlobUrlRef.current);
+        offlineBlobUrlRef.current = null;
+      }
       const nextUrl = getFullSurahAudioUrl(
         nextQari,
         surah.nomor,
         surah.audioFull
       );
       if (nextUrl) {
-        fullEl.pause();
         fullEl.src = nextUrl;
-        setFullCurrentTime(0);
-        setFullDuration(0);
         if (wasPlaying) {
           fullEl
             .play()
@@ -1493,7 +1617,9 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                     {playingAyat !== null
                       ? `Ayat ${playingAyat} • ${activeAyatQariName ?? activeQariMeta.name}`
                       : isFullPlaying
-                      ? `Surat Penuh • ${activeQariMeta.name}`
+                      ? `${playingOffline ? "Offline" : "Surat Penuh"} • ${activeQariMeta.name}`
+                      : isSavedOffline
+                      ? `Tersimpan Offline • ${activeQariMeta.name}`
                       : activeQariMeta.name}
                   </p>
                 )}
@@ -1507,22 +1633,40 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                     type="button"
                     onClick={handleDownloadSurahAudio}
                     disabled={downloadingAudio}
-                    aria-label="Unduh audio surat"
-                    title="Unduh audio surat"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
+                    aria-label={
+                      isSavedOffline
+                        ? "Hapus audio offline surat"
+                        : "Simpan audio surat untuk offline"
+                    }
+                    title={
+                      isSavedOffline
+                        ? "Tersimpan offline (klik untuk hapus)"
+                        : "Simpan audio offline"
+                    }
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                      isSavedOffline
+                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                        : "border-stone-200 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
+                    }`}
                   >
-                    <svg
-                      className="h-3.5 w-3.5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M12 3v12m0 0-4-4m4 4 4-4" />
-                      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-                    </svg>
+                    {isSavedOffline ? (
+                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    ) : (
+                      <svg
+                        className="h-3.5 w-3.5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                      </svg>
+                    )}
                   </button>
 
                   <div className="w-[150px] sm:w-[215px]">

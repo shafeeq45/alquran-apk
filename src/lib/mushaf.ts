@@ -184,7 +184,6 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
 }
 
 const tajweedMemoryCache = new Map<number, Record<number, string>>();
-const TAJWEED_STORAGE_PREFIX = "bilalquran_tajweed_p_";
 
 /**
  * Mengambil markup resmi Tajwid dari api.alquran.cloud edisi `quran-tajweed`

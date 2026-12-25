@@ -18,26 +18,28 @@ export interface QariOption {
   name: string;
   source: "equran" | "mp3quran";
   hasPerAyat: boolean;
+  supportsOfflineDownload: boolean;
   server?: string;
   everyayahFolder?: string;
 }
 
 // 12 qori' terverifikasi memiliki audio Per Surat & Per Ayat:
-// - 6 resmi equran.id v2 (01–06)
-// - 6 mp3quran.net v3 + everyayah.com (HTTP 200, audio/mpeg)
-// 1 qori' Surat Penuh Saja: Abu Bakr Ash-Shatri (fallback per-ayat ke preferredAyatQoriId).
+// - 6 resmi equran.id v2 (01–06) -> ACAO: null (streaming online saja)
+// - 6 mp3quran.net v3 + everyayah.com -> ACAO: * (terverifikasi bisa diunduh offline)
+// 1 qori' Surat Penuh Saja: Abu Bakr Ash-Shatri -> ACAO: * (bisa diunduh offline)
 export const QARI_LIST: QariOption[] = [
-  { id: "05", name: "Misyari Rasyid Al-Afasi", source: "equran", hasPerAyat: true },
-  { id: "06", name: "Yasser Al-Dosari", source: "equran", hasPerAyat: true },
-  { id: "03", name: "Abdurrahman as-Sudais", source: "equran", hasPerAyat: true },
-  { id: "01", name: "Abdullah Al-Juhany", source: "equran", hasPerAyat: true },
-  { id: "02", name: "Abdul Muhsin Al-Qasim", source: "equran", hasPerAyat: true },
-  { id: "04", name: "Ibrahim Al-Dossari", source: "equran", hasPerAyat: true },
+  { id: "05", name: "Misyari Rasyid Al-Afasi", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
+  { id: "06", name: "Yasser Al-Dosari", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
+  { id: "03", name: "Abdurrahman as-Sudais", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
+  { id: "01", name: "Abdullah Al-Juhany", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
+  { id: "02", name: "Abdul Muhsin Al-Qasim", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
+  { id: "04", name: "Ibrahim Al-Dossari", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
   {
     id: "mp3-maher",
     name: "Maher Al-Muaiqly",
     source: "mp3quran",
     hasPerAyat: true,
+    supportsOfflineDownload: true,
     server: "https://cdn.mp3quran.net/audio/maher-muaiqly/r1/",
     everyayahFolder: "MaherAlMuaiqly128kbps",
   },
@@ -46,6 +48,7 @@ export const QARI_LIST: QariOption[] = [
     name: "Sa'ad Al-Ghamdi",
     source: "mp3quran",
     hasPerAyat: true,
+    supportsOfflineDownload: true,
     server: "https://cdn.mp3quran.net/audio/saad-ghamdi/r1/",
     everyayahFolder: "Ghamadi_40kbps",
   },
@@ -54,6 +57,7 @@ export const QARI_LIST: QariOption[] = [
     name: "Abdul Basit Abdus Samad",
     source: "mp3quran",
     hasPerAyat: true,
+    supportsOfflineDownload: true,
     server: "https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3/",
     everyayahFolder: "Abdul_Basit_Murattal_64kbps",
   },
@@ -62,6 +66,7 @@ export const QARI_LIST: QariOption[] = [
     name: "Mahmoud Khalil Al-Hussary",
     source: "mp3quran",
     hasPerAyat: true,
+    supportsOfflineDownload: true,
     server: "https://cdn.mp3quran.net/audio/mahmoud-husary/r1/",
     everyayahFolder: "Husary_64kbps",
   },
@@ -70,6 +75,7 @@ export const QARI_LIST: QariOption[] = [
     name: "Muhammad Siddiq Al-Minshawi",
     source: "mp3quran",
     hasPerAyat: true,
+    supportsOfflineDownload: true,
     server: "https://cdn.mp3quran.net/audio/muhammad-minshawi/r1/",
     everyayahFolder: "Minshawy_Murattal_128kbps",
   },
@@ -78,6 +84,7 @@ export const QARI_LIST: QariOption[] = [
     name: "Nasser Al-Qatami",
     source: "mp3quran",
     hasPerAyat: true,
+    supportsOfflineDownload: true,
     server: "https://cdn.mp3quran.net/audio/nasser-qatami/r1/",
     everyayahFolder: "Nasser_Alqatami_128kbps",
   },
@@ -86,6 +93,7 @@ export const QARI_LIST: QariOption[] = [
     name: "Abu Bakr Ash-Shatri",
     source: "mp3quran",
     hasPerAyat: false,
+    supportsOfflineDownload: true,
     server: "https://cdn.mp3quran.net/audio/abubakr-shatri/r1/",
   },
 ];

@@ -9,18 +9,20 @@ export type OfflineStoreName =
   | "tajweedPages"
   | "tajweedSurahs"
   | "surahs"
-  | "tafsirKemenag";
+  | "tafsirKemenag"
+  | "offlineAudio";
 
 export interface OfflineStats {
   mushafPages: number;
   mushaf15Pages: number;
   surahs: number;
   tafsirKemenag: number;
+  offlineAudioCount: number;
   estimatedBytes: number | null;
 }
 
 const DB_NAME = "bilalquran_offline_v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORES: OfflineStoreName[] = [
   "mushafPages",
   "mushaf15Pages",
@@ -28,6 +30,7 @@ const STORES: OfflineStoreName[] = [
   "tajweedSurahs",
   "surahs",
   "tafsirKemenag",
+  "offlineAudio",
 ];
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -134,13 +137,69 @@ export async function idbClearAll(): Promise<boolean> {
   });
 }
 
+export async function idbDelete(
+  storeName: OfflineStoreName,
+  key: IDBValidKey
+): Promise<boolean> {
+  const db = await openOfflineDb();
+  if (!db) return false;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      const req = store.delete(key);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function idbClearStore(
+  storeName: OfflineStoreName
+): Promise<boolean> {
+  const db = await openOfflineDb();
+  if (!db) return false;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(storeName, "readwrite");
+      const req = tx.objectStore(storeName).clear();
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function idbGetAll<T>(storeName: OfflineStoreName): Promise<T[]> {
+  const db = await openOfflineDb();
+  if (!db) return [];
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(storeName, "readonly");
+      const req = tx.objectStore(storeName).getAll();
+      req.onsuccess = () => resolve((req.result as T[] | undefined) ?? []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
 export async function getOfflineStats(): Promise<OfflineStats> {
-  const [mushafPages, mushaf15Pages, surahs, tafsirKemenag] = await Promise.all([
-    idbCount("mushafPages"),
-    idbCount("mushaf15Pages"),
-    idbCount("surahs"),
-    idbCount("tafsirKemenag"),
-  ]);
+  const [mushafPages, mushaf15Pages, surahs, tafsirKemenag, offlineAudioCount] =
+    await Promise.all([
+      idbCount("mushafPages"),
+      idbCount("mushaf15Pages"),
+      idbCount("surahs"),
+      idbCount("tafsirKemenag"),
+      idbCount("offlineAudio"),
+    ]);
 
   let estimatedBytes: number | null = null;
   if (
@@ -156,7 +215,29 @@ export async function getOfflineStats(): Promise<OfflineStats> {
     }
   }
 
-  return { mushafPages, mushaf15Pages, surahs, tafsirKemenag, estimatedBytes };
+  return {
+    mushafPages,
+    mushaf15Pages,
+    surahs,
+    tafsirKemenag,
+    offlineAudioCount,
+    estimatedBytes,
+  };
+}
+
+export async function requestPersistentStorage(): Promise<boolean> {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.storage ||
+    typeof navigator.storage.persist !== "function"
+  ) {
+    return false;
+  }
+  try {
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
 }
 
 export async function getOfflineKeys(

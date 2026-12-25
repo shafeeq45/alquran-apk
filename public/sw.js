@@ -1,4 +1,4 @@
-const CACHE_NAME = "bilalquran-shell-v1";
+const CACHE_NAME = "bilalquran-shell-v2";
 const CORE_ASSETS = [
   "/",
   "/quran",
@@ -6,6 +6,8 @@ const CORE_ASSETS = [
   "/kiblat",
   "/tafsir",
   "/pengaturan",
+  "/halaman/1",
+  "/surat/1",
   "/manifest.json",
   "/icons/logo.svg",
   "/icons/icon-192.png",
@@ -40,22 +42,63 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function matchDynamicShell(request, url) {
+  const cachedExact = await caches.match(request);
+  if (cachedExact) return cachedExact;
+
+  const cachedPath = await caches.match(url.pathname);
+  if (cachedPath) return cachedPath;
+
+  if (url.pathname.startsWith("/halaman/")) {
+    const shell = await caches.match("/halaman/1");
+    if (shell) return shell;
+  }
+  if (url.pathname.startsWith("/surat/")) {
+    const shell = await caches.match("/surat/1");
+    if (shell) return shell;
+  }
+  return caches.match("/");
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Jangan cache streaming audio MP3 atau API eksternal (data API ditangani IndexedDB)
-  if (
-    url.origin !== self.location.origin &&
-    !url.hostname.includes("fonts.googleapis.com") &&
-    !url.hostname.includes("fonts.gstatic.com")
-  ) {
+  const isGoogleFont =
+    url.hostname.includes("fonts.googleapis.com") ||
+    url.hostname.includes("fonts.gstatic.com");
+
+  // Jangan intercept API eksternal atau streaming audio MP3
+  if (url.origin !== self.location.origin && !isGoogleFont) {
     return;
   }
 
-  // Navigasi HTML: network-first dengan fallback cache
+  // Navigasi HTML: network-first dengan fallback shell rute dinamis (/halaman/*, /surat/*)
   if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, copy);
+              if (url.pathname.startsWith("/halaman/")) {
+                cache.put("/halaman/1", response.clone());
+              } else if (url.pathname.startsWith("/surat/")) {
+                cache.put("/surat/1", response.clone());
+              }
+            });
+          }
+          return response;
+        })
+        .catch(() => matchDynamicShell(request, url))
+    );
+    return;
+  }
+
+  // Request RSC payload Next.js (?_rsc=...)
+  if (url.searchParams.has("_rsc")) {
     event.respondWith(
       fetch(request)
         .then((response) => {
@@ -65,21 +108,17 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() =>
-          caches
-            .match(request)
-            .then((cached) => cached || caches.match("/"))
-        )
+        .catch(() => caches.match(request))
     );
     return;
   }
 
-  // Aset statis Next.js, ikon, & font: stale-while-revalidate
+  // Aset statis Next.js, ikon, & Google Fonts: stale-while-revalidate
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
-    url.hostname.includes("fonts.googleapis.com") ||
-    url.hostname.includes("fonts.gstatic.com")
+    url.pathname === "/manifest.json" ||
+    isGoogleFont
   ) {
     event.respondWith(
       caches.match(request).then((cached) => {

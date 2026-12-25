@@ -462,7 +462,7 @@ export default function HomeClient() {
   const showLastChips = activeBookmarks.length > 0 || lastMushafPage > 1;
 
   return (
-    <div className="relative min-h-screen pb-24 md:pb-12">
+    <div className="relative min-h-dvh pb-28 md:pb-12">
       <DynamicSkyBackground
         hour={minuteParts?.hour ?? 12}
         minute={minuteParts?.minute ?? 0}
@@ -563,7 +563,7 @@ export default function HomeClient() {
                       lineHeight: adaptiveAyatStyle.lineHeight,
                       textWrap: "balance",
                     }}
-                    className="font-amiri ayat-glow-text relative mt-2 w-full text-center font-normal text-slate-900 sepia:text-[#2b241c] dark:text-[#f7f4ec]"
+                    className="font-amiri ayat-glow-text relative mt-3 w-full pt-1 text-center font-normal text-slate-900 sepia:text-[#2b241c] dark:text-[#f7f4ec]"
                   >
                     {dailyAyat.teksArab}
                   </p>
