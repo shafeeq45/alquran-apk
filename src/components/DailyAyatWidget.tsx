@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 import {
   fetchDailyAyat,
   getCachedDailyAyat,
+  getTwoHourSlotKey,
   type DailyAyatData,
 } from "@/lib/dailyAyat";
-import { formatLocalDateKey } from "@/lib/prayerTimes";
 
 export default function DailyAyatWidget() {
   const [ayat, setAyat] = useState<DailyAyatData | null>(null);
@@ -15,8 +15,8 @@ export default function DailyAyatWidget() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const todayKey = formatLocalDateKey(new Date());
-    const cached = getCachedDailyAyat(todayKey);
+    const slotKey = getTwoHourSlotKey(new Date());
+    const cached = getCachedDailyAyat(slotKey);
 
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -25,7 +25,7 @@ export default function DailyAyatWidget() {
         return;
       }
 
-      fetchDailyAyat(new Date())
+      fetchDailyAyat(slotKey)
         .then((data) => {
           if (!cancelled) setAyat(data);
         })

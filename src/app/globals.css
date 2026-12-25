@@ -33,6 +33,50 @@ html.sepia body {
   font-family: var(--font-arabic);
 }
 
+.font-display {
+  font-family: var(--font-messiri), Georgia, "Times New Roman", serif;
+}
+
+/* Teks hero mengambang di atas langit: bayangan lembut menjaga kontras */
+.hero-text {
+  text-shadow: 0 1px 14px rgba(255, 255, 255, 0.85), 0 0 3px rgba(255, 255, 255, 0.55);
+}
+
+html.dark .hero-text {
+  text-shadow: 0 1px 16px rgba(0, 0, 0, 0.8), 0 0 3px rgba(0, 0, 0, 0.5);
+}
+
+html.sepia .hero-text {
+  text-shadow: 0 1px 14px rgba(244, 236, 216, 0.9), 0 0 3px rgba(244, 236, 216, 0.6);
+}
+
+.hero-scrim {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(250, 248, 245, 0.6) 0%,
+    rgba(250, 248, 245, 0.25) 45%,
+    transparent 72%
+  );
+}
+
+html.dark .hero-scrim {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(17, 19, 21, 0.55) 0%,
+    rgba(17, 19, 21, 0.22) 45%,
+    transparent 72%
+  );
+}
+
+html.sepia .hero-scrim {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(244, 236, 216, 0.65) 0%,
+    rgba(244, 236, 216, 0.28) 45%,
+    transparent 72%
+  );
+}
+
 @keyframes bilalFadeScaleIn {
   0% {
     opacity: 0;
@@ -46,4 +90,67 @@ html.sepia body {
 
 .animate-bilal-intro {
   animation: bilalFadeScaleIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Animasi langit lambat & ringan */
+@keyframes skyBreath {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+
+@keyframes skyDrift {
+  0% { transform: translateX(-4%); }
+  50% { transform: translateX(4%); }
+  100% { transform: translateX(-4%); }
+}
+
+@keyframes starTwinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.9; }
+}
+
+.anim-sky-breath {
+  animation: skyBreath 9s ease-in-out infinite;
+}
+
+.anim-sky-drift {
+  animation: skyDrift 24s ease-in-out infinite;
+}
+
+.anim-sky-drift-slow {
+  animation: skyDrift 34s ease-in-out infinite reverse;
+}
+
+.anim-star-1 {
+  animation: starTwinkle 4.2s ease-in-out infinite;
+}
+
+.anim-star-2 {
+  animation: starTwinkle 5.6s ease-in-out 1.4s infinite;
+}
+
+.anim-star-3 {
+  animation: starTwinkle 6.4s ease-in-out 2.3s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-sky-breath,
+  .anim-sky-drift,
+  .anim-sky-drift-slow,
+  .anim-star-1,
+  .anim-star-2,
+  .anim-star-3 {
+    animation: none;
+  }
+}
+
+/* Garis bantu tipis antarbaris di halaman Mushaf Kertas/Sepia */
+html.sepia .mushaf-lines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(1em * var(--mushaf-lh, 2.35) - 1px),
+    rgba(139, 94, 60, 0.11) calc(1em * var(--mushaf-lh, 2.35) - 1px),
+    rgba(139, 94, 60, 0.11) calc(1em * var(--mushaf-lh, 2.35))
+  );
 }

@@ -1,8 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Amiri, Plus_Jakarta_Sans, Scheherazade_New } from "next/font/google";
+import { Amiri, El_Messiri, Plus_Jakarta_Sans, Scheherazade_New } from "next/font/google";
 import PrayerAlarmProvider from "@/components/PrayerAlarmProvider";
 import WelcomeIntro from "@/components/WelcomeIntro";
 import "./globals.css";
+
+const messiri = El_Messiri({
+  subsets: ["latin", "arabic"],
+  weight: ["600", "700"],
+  variable: "--font-messiri",
+  fallback: ["Georgia", "serif"],
+});
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -77,7 +84,7 @@ export default function RootLayout({
     <html
       lang="id"
       suppressHydrationWarning
-      className={`${jakarta.variable} ${amiri.variable} ${scheherazade.variable} h-full antialiased`}
+      className={`${jakarta.variable} ${amiri.variable} ${scheherazade.variable} ${messiri.variable} h-full antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />

@@ -2,14 +2,21 @@ import type { QariKey } from "./quran";
 import {
   DEFAULT_ADHAN_AUDIO_URL,
   DEFAULT_LOCATION,
+  DEFAULT_MUADZIN_ID,
+  getAdhanUrlByMuadzinId,
   type PrayerKey,
   type PrayerLocation,
   type PrayerSchedule,
 } from "./prayerTimes";
 
 export type ThemeMode = "light" | "sepia" | "dark";
-export type ArabicFontSize = "sm" | "md" | "lg";
+export const ARABIC_FONT_SIZES = [
+  12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40,
+] as const;
+export type ArabicFontSize = number;
 export type ReadingViewMode = "list" | "mushaf";
+export type SkyPreview = "auto" | "pagi" | "siang" | "sore" | "malam";
+export type SwipeDirection = "rtl" | "ltr";
 export type AlarmMode = "notif" | "soft" | "adhan";
 export type BookmarkColor = "emerald" | "amber" | "sky" | "rose" | "violet";
 
@@ -32,6 +39,7 @@ export interface BookmarkLabel {
 export interface AlarmSettings {
   mode: AlarmMode;
   enabledPrayers: Record<PrayerKey, boolean>;
+  muadzinId: string;
   adhanUrl: string;
 }
 
@@ -48,8 +56,11 @@ const KEYS = {
   ARABIC_SIZE: "alquran_arabic_size",
   SHOW_LATIN: "alquran_show_latin",
   SHOW_TRANSLATION: "alquran_show_translation",
+  SHOW_TAJWEED: "bilalquran_show_tajweed",
+  SWIPE_DIRECTION: "bilalquran_swipe_direction",
   READING_VIEW: "alquran_reading_view",
   LAST_MUSHAF_PAGE: "bilalquran_last_mushaf_page",
+  SKY_PREVIEW: "bilalquran_sky_preview",
   QARI: "alquran_qari",
   PRAYER_LOCATION: "alquran_prayer_location",
   PRAYER_OFFSET: "alquran_prayer_offset",
@@ -67,6 +78,7 @@ export const DEFAULT_ALARM_SETTINGS: AlarmSettings = {
     maghrib: true,
     isya: true,
   },
+  muadzinId: DEFAULT_MUADZIN_ID,
   adhanUrl: DEFAULT_ADHAN_AUDIO_URL,
 };
 
@@ -285,20 +297,65 @@ export function saveTheme(theme: ThemeMode): void {
 }
 
 export function getStoredArabicSize(): ArabicFontSize {
-  if (!isBrowser()) return "lg";
+  if (!isBrowser()) return 20;
   try {
     const stored = window.localStorage.getItem(KEYS.ARABIC_SIZE);
-    if (stored === "sm" || stored === "md" || stored === "lg") return stored;
-    return "lg";
+    if (!stored) return 20;
+    if (stored === "sm") return 18;
+    if (stored === "md") return 22;
+    if (stored === "lg") return 26;
+    const num = Number(stored);
+    if (Number.isFinite(num) && num >= 12 && num <= 40) return num;
+    return 20;
   } catch {
-    return "lg";
+    return 20;
   }
 }
 
 export function saveArabicSize(size: ArabicFontSize): void {
   if (!isBrowser()) return;
   try {
-    window.localStorage.setItem(KEYS.ARABIC_SIZE, size);
+    const clamped = Math.max(12, Math.min(40, Math.round(size)));
+    window.localStorage.setItem(KEYS.ARABIC_SIZE, String(clamped));
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredShowTajweed(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    return window.localStorage.getItem(KEYS.SHOW_TAJWEED) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function saveShowTajweed(show: boolean): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.SHOW_TAJWEED, String(show));
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredSwipeDirection(): SwipeDirection {
+  if (!isBrowser()) return "rtl";
+  try {
+    const stored = window.localStorage.getItem(KEYS.SWIPE_DIRECTION);
+    return stored === "ltr" ? "ltr" : "rtl";
+  } catch {
+    return "rtl";
+  }
+}
+
+export function saveSwipeDirection(dir: SwipeDirection): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.SWIPE_DIRECTION, dir);
     notifyStorageChange();
   } catch {
     // Ignore storage errors
@@ -360,6 +417,34 @@ export function saveReadingView(view: ReadingViewMode): void {
   if (!isBrowser()) return;
   try {
     window.localStorage.setItem(KEYS.READING_VIEW, view);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredSkyPreview(): SkyPreview {
+  if (!isBrowser()) return "auto";
+  try {
+    const stored = window.localStorage.getItem(KEYS.SKY_PREVIEW);
+    if (
+      stored === "pagi" ||
+      stored === "siang" ||
+      stored === "sore" ||
+      stored === "malam"
+    ) {
+      return stored;
+    }
+    return "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function saveSkyPreview(preview: SkyPreview): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.SKY_PREVIEW, preview);
     notifyStorageChange();
   } catch {
     // Ignore storage errors
@@ -528,6 +613,10 @@ export function parseAlarmSettings(raw: string | null): AlarmSettings {
   if (!raw) return DEFAULT_ALARM_SETTINGS;
   try {
     const parsed = JSON.parse(raw) as Partial<AlarmSettings>;
+    const muadzinId =
+      typeof parsed.muadzinId === "string" && parsed.muadzinId
+        ? parsed.muadzinId
+        : DEFAULT_MUADZIN_ID;
     return {
       mode:
         parsed.mode === "notif" ||
@@ -539,10 +628,8 @@ export function parseAlarmSettings(raw: string | null): AlarmSettings {
         ...DEFAULT_ALARM_SETTINGS.enabledPrayers,
         ...(parsed.enabledPrayers ?? {}),
       },
-      adhanUrl:
-        typeof parsed.adhanUrl === "string" && parsed.adhanUrl.trim()
-          ? parsed.adhanUrl.trim()
-          : DEFAULT_ADHAN_AUDIO_URL,
+      muadzinId,
+      adhanUrl: getAdhanUrlByMuadzinId(muadzinId),
     };
   } catch {
     return DEFAULT_ALARM_SETTINGS;

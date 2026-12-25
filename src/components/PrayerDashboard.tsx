@@ -8,6 +8,7 @@ import {
   unlockAudioAndNotifications,
 } from "@/lib/alarm";
 import {
+  ADHAN_MUADZIN_LIST,
   applyTimeOffset,
   fetchPrayerScheduleByCityId,
   fetchPrayerScheduleByCoords,
@@ -15,6 +16,7 @@ import {
   formatGregorianDate,
   formatHijriDate,
   formatLocalDateKey,
+  getAdhanUrlByMuadzinId,
   getClockPartsInTimeZone,
   getIndonesianTimeZone,
   getNextPrayer,
@@ -266,8 +268,20 @@ export default function PrayerDashboard() {
     saveAlarmSettings({ ...alarmSettings, mode });
   };
 
-  const handleAdhanUrlChange = (adhanUrl: string) => {
-    saveAlarmSettings({ ...alarmSettings, adhanUrl });
+  const handleMuadzinChange = (muadzinId: string) => {
+    saveAlarmSettings({
+      ...alarmSettings,
+      muadzinId,
+      adhanUrl: getAdhanUrlByMuadzinId(muadzinId),
+    });
+  };
+
+  const handlePreviewAdhan = () => {
+    setTestNotice("Memutar pratinjau suara adzan...");
+    const url = getAdhanUrlByMuadzinId(alarmSettings.muadzinId);
+    triggerAlarmSound("adhan", url, () => {
+      setTestNotice("Audio adzan gagal dimuat, beralih ke suara lembut.");
+    });
   };
 
   const handleUnlockPermissions = async () => {
@@ -600,64 +614,60 @@ export default function PrayerDashboard() {
             <p className="mb-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
               Mode Alarm
             </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  {
-                    id: "notif",
-                    title: "Notifikasi Saja",
-                    desc: "Notifikasi browser + toast tanpa suara",
-                  },
-                  {
-                    id: "soft",
-                    title: "Suara Lembut",
-                    desc: "Chime lembut via Web Audio API",
-                  },
-                  {
-                    id: "adhan",
-                    title: "Audio Adzan",
-                    desc: "Putar adzan (fallback suara lembut)",
-                  },
+                  { id: "notif", title: "Notifikasi Saja" },
+                  { id: "soft", title: "Suara Lembut" },
+                  { id: "adhan", title: "Audio Adzan" },
                 ] as const
               ).map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => handleModeChange(m.id)}
-                  className={`rounded-xl border p-2.5 text-left transition ${
+                  className={`rounded-xl border px-2 py-2.5 text-center text-xs font-semibold transition ${
                     alarmSettings.mode === m.id
-                      ? "border-teal-600 bg-teal-50/70 dark:border-teal-400 dark:bg-teal-950/60"
-                      : "border-stone-200 bg-white hover:border-stone-300 dark:border-slate-700 dark:bg-slate-800"
+                      ? "border-teal-600 bg-teal-50/70 text-teal-800 dark:border-teal-400 dark:bg-teal-950/60 dark:text-teal-200"
+                      : "border-stone-200 bg-white text-slate-700 hover:border-stone-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                   }`}
                 >
-                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {m.title}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    {m.desc}
-                  </p>
+                  {m.title}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* URL Audio Adzan */}
+          {/* Pilihan Muadzin (hanya muncul jika mode Audio Adzan aktif, tanpa input URL) */}
           {alarmSettings.mode === "adhan" && (
-            <div>
-              <label
-                htmlFor="adhan-url-input"
-                className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-100"
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[180px] flex-1">
+                <label
+                  htmlFor="muadzin-select"
+                  className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-100"
+                >
+                  Pilih Muadzin
+                </label>
+                <select
+                  id="muadzin-select"
+                  value={alarmSettings.muadzinId}
+                  onChange={(e) => handleMuadzinChange(e.target.value)}
+                  className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  {ADHAN_MUADZIN_LIST.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handlePreviewAdhan}
+                className="rounded-lg border border-teal-700/30 bg-white px-3 py-1.5 text-xs font-medium text-teal-800 transition hover:bg-teal-50 dark:border-teal-400/30 dark:bg-slate-800 dark:text-teal-300 dark:hover:bg-slate-700"
               >
-                URL Audio Adzan (MP3)
-              </label>
-              <input
-                id="adhan-url-input"
-                type="url"
-                value={alarmSettings.adhanUrl}
-                onChange={(e) => handleAdhanUrlChange(e.target.value)}
-                placeholder="https://..."
-                className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
+                Pratinjau Suara
+              </button>
             </div>
           )}
 

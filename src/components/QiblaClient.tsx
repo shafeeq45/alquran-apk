@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   getRawPrayerLocation,
   parsePrayerLocation,
@@ -13,6 +13,8 @@ import ThemeToggle from "./ThemeToggle";
 const KAABA_LAT = 21.4225;
 const KAABA_LON = 39.8262;
 
+type SensorType = "Manual" | "Absolut" | "Relatif";
+
 function toRad(deg: number): number {
   return (deg * Math.PI) / 180;
 }
@@ -21,6 +23,14 @@ function toDeg(rad: number): number {
   return (rad * 180) / Math.PI;
 }
 
+function normalizeAngle(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+/**
+ * Great-circle initial bearing dari (lat, lon) ke Ka'bah (21.4225, 39.8262).
+ * Untuk Kota Surakarta (-7.55, 110.82) hasilnya ~294.7° (Barat Laut).
+ */
 function calculateQiblaBearing(lat: number, lon: number): number {
   const phi1 = toRad(lat);
   const phi2 = toRad(KAABA_LAT);
@@ -30,8 +40,7 @@ function calculateQiblaBearing(lat: number, lon: number): number {
   const x =
     Math.cos(phi1) * Math.sin(phi2) -
     Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
-  const theta = Math.atan2(y, x);
-  return (toDeg(theta) + 360) % 360;
+  return normalizeAngle(toDeg(Math.atan2(y, x)));
 }
 
 function calculateDistanceKm(lat: number, lon: number): number {
@@ -61,6 +70,28 @@ function getCardinalName(deg: number): string {
   return dirs[Math.round(deg / 45) % 8];
 }
 
+function getScreenOrientationAngle(): number {
+  if (typeof window === "undefined") return 0;
+  if (
+    window.screen?.orientation &&
+    typeof window.screen.orientation.angle === "number"
+  ) {
+    return window.screen.orientation.angle;
+  }
+  const legacy = (window as unknown as { orientation?: number }).orientation;
+  return typeof legacy === "number" ? legacy : 0;
+}
+
+/**
+ * Smoothing sudut melingkar (menghindari lonjakan 359° -> 0°).
+ */
+function smoothCircularAngle(prev: number | null, next: number, alpha = 0.25): number {
+  if (prev === null) return normalizeAngle(next);
+  let delta = normalizeAngle(next - prev);
+  if (delta > 180) delta -= 360;
+  return normalizeAngle(prev + delta * alpha);
+}
+
 export default function QiblaClient() {
   const rawLocation = useSyncExternalStore(
     subscribeStorage,
@@ -79,15 +110,19 @@ export default function QiblaClient() {
   } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [heading, setHeading] = useState<number | null>(null);
+  const [sensorType, setSensorType] = useState<SensorType>("Manual");
   const [sensorActive, setSensorActive] = useState(false);
   const [sensorNote, setSensorNote] = useState<string | null>(null);
 
+  const smoothHeadingRef = useRef<number | null>(null);
+  const hasAbsoluteEventRef = useRef(false);
+
   const activeLat =
     coords?.lat ??
-    (typeof storedLocation.lat === "number" ? storedLocation.lat : -7.5755);
+    (typeof storedLocation.lat === "number" ? storedLocation.lat : -7.55);
   const activeLon =
     coords?.lon ??
-    (typeof storedLocation.lon === "number" ? storedLocation.lon : 110.8243);
+    (typeof storedLocation.lon === "number" ? storedLocation.lon : 110.82);
   const activeLabel =
     coords?.label ??
     (typeof storedLocation.lat === "number"
@@ -129,21 +164,60 @@ export default function QiblaClient() {
 
   useEffect(() => {
     if (!sensorActive) return;
+    hasAbsoluteEventRef.current = false;
 
-    const handleOrientation = (event: DeviceOrientationEvent) => {
+    const updateHeading = (raw: number, type: SensorType) => {
+      const smoothed = smoothCircularAngle(smoothHeadingRef.current, raw, 0.25);
+      smoothHeadingRef.current = smoothed;
+      setHeading(smoothed);
+      setSensorType(type);
+    };
+
+    const handleAbsolute = (event: DeviceOrientationEvent) => {
+      if (event.alpha === null || typeof event.alpha !== "number") return;
+      hasAbsoluteEventRef.current = true;
+      const screenAngle = getScreenOrientationAngle();
+      const raw = normalizeAngle(360 - event.alpha + screenAngle);
+      updateHeading(raw, "Absolut");
+    };
+
+    const handleStandard = (event: DeviceOrientationEvent) => {
       const ev = event as DeviceOrientationEvent & {
         webkitCompassHeading?: number;
       };
-      if (typeof ev.webkitCompassHeading === "number") {
-        setHeading(ev.webkitCompassHeading);
-      } else if (typeof event.alpha === "number") {
-        setHeading((360 - event.alpha) % 360);
+
+      // Prioritas iOS Safari: webkitCompassHeading sudah searah jarum jam dari Utara
+      if (
+        typeof ev.webkitCompassHeading === "number" &&
+        Number.isFinite(ev.webkitCompassHeading)
+      ) {
+        updateHeading(normalizeAngle(ev.webkitCompassHeading), "Absolut");
+        return;
       }
+
+      // Abaikan event relatif jika event absolut sudah tersedia
+      if (hasAbsoluteEventRef.current) return;
+
+      if (event.alpha === null || typeof event.alpha !== "number") return;
+      const screenAngle = getScreenOrientationAngle();
+      const raw = normalizeAngle(360 - event.alpha + screenAngle);
+      updateHeading(raw, event.absolute ? "Absolut" : "Relatif");
     };
 
-    window.addEventListener("deviceorientation", handleOrientation, true);
+    window.addEventListener(
+      "deviceorientationabsolute" as keyof WindowEventMap,
+      handleAbsolute as EventListener,
+      true
+    );
+    window.addEventListener("deviceorientation", handleStandard, true);
+
     return () => {
-      window.removeEventListener("deviceorientation", handleOrientation, true);
+      window.removeEventListener(
+        "deviceorientationabsolute" as keyof WindowEventMap,
+        handleAbsolute as EventListener,
+        true
+      );
+      window.removeEventListener("deviceorientation", handleStandard, true);
     };
   }, [sensorActive]);
 
@@ -154,7 +228,7 @@ export default function QiblaClient() {
       !("DeviceOrientationEvent" in window)
     ) {
       setSensorNote(
-        "Perangkat tidak memiliki sensor kompas. Gunakan mode arah statis di bawah."
+        "Perangkat tidak memiliki sensor kompas. Gunakan mode arah statis."
       );
       return;
     }
@@ -180,16 +254,16 @@ export default function QiblaClient() {
       }
     }
 
+    smoothHeadingRef.current = null;
     setSensorActive(true);
     setSensorNote(
-      "Sensor aktif. Jika jarum tidak bergerak (misal di laptop), gunakan mode statis."
+      "Pegang HP datar & jauh dari logam/magnet. Jika tidak bergerak, gunakan mode statis."
     );
   };
 
-  // Rotasi kompas relatif terhadap arah utara perangkat jika sensor aktif
+  // Dial (U/T/S/B) berputar sebesar -heading, sementara penanda Ka'bah berada
+  // tetap di sudut `qiblaBearing` DI DALAM dial (tidak terhitung dua kali).
   const dialRotation = heading !== null ? -heading : 0;
-  const qiblaPointerRotation =
-    heading !== null ? qiblaBearing - heading : qiblaBearing;
 
   return (
     <div className="min-h-screen pb-24 md:pb-12">
@@ -231,79 +305,85 @@ export default function QiblaClient() {
             {distanceKm.toLocaleString("id-ID")} km ke Makkah
           </p>
 
-          {/* Visual Kompas Bundar */}
+          {/* Visual Kompas Bundar (Satu Transformasi, Anti Double-Rotation) */}
           <div className="relative mx-auto my-6 flex h-64 w-64 items-center justify-center">
-            <svg
-              viewBox="0 0 240 240"
-              className="h-full w-full transition-transform duration-200"
+            {/* Penanda posisi atas HP (garis tipis tetap di posisi 12) */}
+            <div
+              aria-hidden="true"
+              className="absolute -top-2 left-1/2 h-4 w-0.5 -translate-x-1/2 rounded-full bg-rose-500"
+            />
+
+            {/* Dial yang berputar sebesar -heading */}
+            <div
+              className="relative h-full w-full transition-transform duration-150 ease-out"
               style={{ transform: `rotate(${dialRotation}deg)` }}
             >
-              <circle
-                cx="120"
-                cy="120"
-                r="108"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                className="text-stone-300 sepia:text-[#d8cbb0] dark:text-white/15"
-              />
-              <circle
-                cx="120"
-                cy="120"
-                r="88"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1"
-                strokeDasharray="3 5"
-                className="text-stone-300 sepia:text-[#d8cbb0] dark:text-white/10"
-              />
-              {/* Mata Angin */}
-              <text
-                x="120"
-                y="26"
-                textAnchor="middle"
-                className="fill-rose-500 text-[12px] font-bold"
-              >
-                U
-              </text>
-              <text
-                x="216"
-                y="124"
-                textAnchor="middle"
-                className="fill-slate-400 text-[11px] font-semibold"
-              >
-                T
-              </text>
-              <text
-                x="120"
-                y="222"
-                textAnchor="middle"
-                className="fill-slate-400 text-[11px] font-semibold"
-              >
-                S
-              </text>
-              <text
-                x="24"
-                y="124"
-                textAnchor="middle"
-                className="fill-slate-400 text-[11px] font-semibold"
-              >
-                B
-              </text>
-            </svg>
+              <svg viewBox="0 0 240 240" className="h-full w-full">
+                <circle
+                  cx="120"
+                  cy="120"
+                  r="108"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  className="text-stone-300 sepia:text-[#d8cbb0] dark:text-white/15"
+                />
+                <circle
+                  cx="120"
+                  cy="120"
+                  r="88"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1"
+                  strokeDasharray="3 5"
+                  className="text-stone-300 sepia:text-[#d8cbb0] dark:text-white/10"
+                />
+                <text
+                  x="120"
+                  y="26"
+                  textAnchor="middle"
+                  className="fill-rose-500 text-[12px] font-bold"
+                >
+                  U
+                </text>
+                <text
+                  x="216"
+                  y="124"
+                  textAnchor="middle"
+                  className="fill-slate-400 text-[11px] font-semibold"
+                >
+                  T
+                </text>
+                <text
+                  x="120"
+                  y="222"
+                  textAnchor="middle"
+                  className="fill-slate-400 text-[11px] font-semibold"
+                >
+                  S
+                </text>
+                <text
+                  x="24"
+                  y="124"
+                  textAnchor="middle"
+                  className="fill-slate-400 text-[11px] font-semibold"
+                >
+                  B
+                </text>
+              </svg>
 
-            {/* Jarum Arah Kiblat */}
-            <div
-              className="pointer-events-none absolute inset-0 flex items-center justify-center transition-transform duration-200"
-              style={{ transform: `rotate(${qiblaPointerRotation}deg)` }}
-            >
-              <div className="relative flex h-44 w-8 flex-col items-center justify-start">
-                {/* Ikon Ka'bah kecil di ujung jarum */}
-                <div className="flex h-7 w-7 items-center justify-center rounded-md border border-amber-400 bg-slate-900 text-[10px] font-bold text-amber-300 shadow-md">
-                  🕋
+              {/* Penanda Kiblat tetap di sudut qiblaBearing di dalam dial */}
+              <div
+                className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                style={{ transform: `rotate(${qiblaBearing}deg)` }}
+              >
+                <div className="relative flex h-44 w-8 flex-col items-center justify-start">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-md border border-amber-400 bg-slate-900 text-[10px] font-bold text-amber-300 shadow-md">
+                    🕋
+                  </div>
+                  <div className="h-16 w-1 rounded-full bg-gradient-to-b from-teal-400 to-teal-600" />
+                  <div className="h-3 w-3 rounded-full border-2 border-white bg-teal-600 dark:border-[#181b1e]" />
                 </div>
-                <div className="h-16 w-1 rounded-full bg-gradient-to-b from-teal-400 to-teal-600" />
-                <div className="h-3 w-3 rounded-full border-2 border-white bg-teal-600 dark:border-[#181b1e]" />
               </div>
             </div>
           </div>
@@ -314,6 +394,36 @@ export default function QiblaClient() {
           <p className="mt-1 text-sm font-medium text-teal-700 dark:text-teal-400">
             Arah {getCardinalName(qiblaBearing)} dari Utara Sejati
           </p>
+
+          {/* Indikator Diagnostik Sensor */}
+          <div className="mx-auto mt-4 grid max-w-sm grid-cols-3 gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 p-2.5 text-[11px] sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.06] dark:bg-[#111315]">
+            <div>
+              <p className="text-slate-400">Heading</p>
+              <p className="font-mono font-bold text-slate-800 dark:text-[#f1f0ea]">
+                {heading !== null ? `${heading.toFixed(0)}°` : "--"}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">Kiblat</p>
+              <p className="font-mono font-bold text-teal-700 dark:text-teal-400">
+                {qiblaBearing.toFixed(1)}°
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-400">Sensor</p>
+              <p
+                className={`font-semibold ${
+                  sensorType === "Absolut"
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : sensorType === "Relatif"
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                {sensorType}
+              </p>
+            </div>
+          </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <button
@@ -351,14 +461,13 @@ export default function QiblaClient() {
               Panduan &amp; Kalibrasi
             </p>
             <p className="mt-1">
-              &bull; Jika kompas sensor aktif, gerakkan HP membentuk{" "}
-              <strong>angka 8</strong> beberapa kali untuk kalibrasi
-              magnetometer.
+              &bull; Pegang HP secara <strong>datar</strong> dan jauhkan dari
+              magnet, casing bermagnet, atau benda logam.
             </p>
             <p className="mt-1">
-              &bull; Pada mode statis (laptop atau tanpa sensor), hadapkan arah
-              Utara (U) ke utara sebenarnya, lalu ikuti sudut{" "}
-              <strong>{qiblaBearing.toFixed(1)}&deg;</strong> ({getCardinalName(qiblaBearing)}).
+              &bull; Jika jenis sensor bertanda <strong>Relatif</strong>,
+              kompas tidak terkunci ke Utara sejati — arahkan Utara (U) manual
+              atau gerakkan HP membentuk <strong>angka 8</strong>.
             </p>
           </div>
         </section>

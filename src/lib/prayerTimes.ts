@@ -123,9 +123,45 @@ export function getClockPartsInTimeZone(
   }
 }
 
+export interface MuadzinOption {
+  id: string;
+  name: string;
+  url: string;
+}
+
+// Daftar muadzin terverifikasi (HTTP 200, content-type: audio/mpeg)
+export const ADHAN_MUADZIN_LIST: MuadzinOption[] = [
+  {
+    id: "m1",
+    name: "Muadzin 1 (Makkah / Al-Haram)",
+    url: "https://cdn.aladhan.com/audio/adhans/a1.mp3",
+  },
+  {
+    id: "m2",
+    name: "Muadzin 2 (Madinah / Al-Nabawi)",
+    url: "https://cdn.aladhan.com/audio/adhans/a2.mp3",
+  },
+  {
+    id: "m3",
+    name: "Muadzin 3 (Klasik Merdu)",
+    url: "https://cdn.aladhan.com/audio/adhans/a3.mp3",
+  },
+  {
+    id: "m4",
+    name: "Muadzin 4 (Khidmat Panjang)",
+    url: "https://cdn.aladhan.com/audio/adhans/a4.mp3",
+  },
+];
+
+export const DEFAULT_MUADZIN_ID = "m1";
+
 // URL audio adzan default (mudah diganti di satu tempat)
-export const DEFAULT_ADHAN_AUDIO_URL =
-  "https://cdn.aladhan.com/audio/adhans/a1.mp3";
+export const DEFAULT_ADHAN_AUDIO_URL = ADHAN_MUADZIN_LIST[0].url;
+
+export function getAdhanUrlByMuadzinId(muadzinId?: string): string {
+  const found = ADHAN_MUADZIN_LIST.find((m) => m.id === muadzinId);
+  return found ? found.url : DEFAULT_ADHAN_AUDIO_URL;
+}
 
 export const PRAYER_LABELS: { key: PrayerKey; label: string }[] = [
   { key: "subuh", label: "Subuh" },

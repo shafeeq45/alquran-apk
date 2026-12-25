@@ -28,7 +28,6 @@ import {
   getStoredShowTranslation,
   getStoredTheme,
   parseBookmarkLabels,
-  saveArabicSize,
   saveQari,
   saveReadingView,
   saveShowLatin,
@@ -41,17 +40,19 @@ import {
   type ReadingViewMode,
   type ThemeMode,
 } from "@/lib/storage";
+import ArabicFontSizeControl from "./ArabicFontSizeControl";
 import { applyThemeClass } from "./ThemeToggle";
 
 interface SurahDetailClientProps {
   surah: SurahDetail;
 }
 
-const ARABIC_SIZE_CLASSES: Record<ArabicFontSize, string> = {
-  sm: "text-2xl leading-[2.3]",
-  md: "text-3xl sm:text-[2.15rem] leading-[2.45]",
-  lg: "text-[2.1rem] sm:text-[2.65rem] leading-[2.55]",
-};
+function getArabicLineHeight(px: number): number {
+  if (px <= 16) return 2.25;
+  if (px <= 22) return 2.35;
+  if (px <= 30) return 2.4;
+  return 2.45;
+}
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
@@ -112,6 +113,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showJumpModal, setShowJumpModal] = useState(false);
   const [playerMinimized, setPlayerMinimized] = useState(false);
+  const [copiedAyatNum, setCopiedAyatNum] = useState<number | null>(null);
 
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
@@ -136,7 +138,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   const arabicSize = useSyncExternalStore<ArabicFontSize>(
     subscribeStorage,
     getStoredArabicSize,
-    () => "lg"
+    () => 20
   );
   const currentTheme = useSyncExternalStore<ThemeMode>(
     subscribeStorage,
@@ -640,7 +642,11 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
             <p
               lang="ar"
               dir="rtl"
-              className={`font-arabic text-justify text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea] ${ARABIC_SIZE_CLASSES[arabicSize]}`}
+              style={{
+                fontSize: `${arabicSize}px`,
+                lineHeight: getArabicLineHeight(arabicSize),
+              }}
+              className="font-arabic text-justify text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]"
             >
               {surah.ayat.map((ayat) => {
                 const isSelected = selectedMushafAyat === ayat.nomorAyat;
@@ -702,64 +708,151 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                       : ""
                   }`}
                 >
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full border border-teal-600/30 px-2 text-xs font-semibold text-teal-700 dark:border-teal-400/30 dark:text-teal-400">
-                        {ayat.nomorAyat}
-                      </span>
-                      {labelsOnAyat.map((lbl) => (
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full border border-teal-600/30 px-2 text-xs font-semibold text-teal-700 dark:border-teal-400/30 dark:text-teal-400">
+                      {ayat.nomorAyat}
+                    </span>
+                    {labelsOnAyat.map((lbl) => (
+                      <span
+                        key={lbl.id}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${BOOKMARK_COLOR_STYLES[lbl.color].badge}`}
+                      >
                         <span
-                          key={lbl.id}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${BOOKMARK_COLOR_STYLES[lbl.color].badge}`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${BOOKMARK_COLOR_STYLES[lbl.color].dot}`}
-                          />
-                          {lbl.name}
+                          className={`h-1.5 w-1.5 rounded-full ${BOOKMARK_COLOR_STYLES[lbl.color].dot}`}
+                        />
+                        {lbl.name}
+                      </span>
+                    ))}
+                  </div>
+
+                  <p
+                    lang="ar"
+                    dir="rtl"
+                    style={{
+                      fontSize: `${arabicSize}px`,
+                      lineHeight: getArabicLineHeight(arabicSize),
+                    }}
+                    className="font-arabic text-right text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]"
+                  >
+                    {ayat.teksArab}
+                  </p>
+
+                  {showLatin && (
+                    <p className="mt-3 text-sm leading-relaxed font-medium text-teal-700 dark:text-teal-400">
+                      {ayat.teksLatin}
+                    </p>
+                  )}
+
+                  {showTranslation && (
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 sepia:text-[#4a3e31] dark:text-slate-300">
+                      {ayat.teksIndonesia}
+                    </p>
+                  )}
+
+                  {/* Ikon aksi minimalis di bagian bawah ayat */}
+                  <div className="mt-3.5 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleAyatAudio(ayat.nomorAyat, ayat.audio)
+                      }
+                      aria-label={
+                        isPlaying
+                          ? `Jeda audio ayat ${ayat.nomorAyat}`
+                          : `Putar audio ayat ${ayat.nomorAyat}`
+                      }
+                      title={isPlaying ? "Jeda audio" : "Putar audio"}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
+                        isPlaying
+                          ? "bg-teal-600 text-white"
+                          : "text-slate-500 hover:bg-stone-200/70 hover:text-teal-700 sepia:text-[#6b5a48] dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-teal-400"
+                      }`}
+                    >
+                      {isPlaying ? (
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+                          <rect x="6" y="4" width="4" height="16" rx="1" />
+                          <rect x="14" y="4" width="4" height="16" rx="1" />
+                        </svg>
+                      ) : (
+                        <svg className="h-3.5 w-3.5 translate-x-0.5" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M8 5.14v14l11-7-11-7z" />
+                        </svg>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenBookmarkAyat(
+                          isPopoverOpen ? null : ayat.nomorAyat
+                        )
+                      }
+                      aria-label={`Tandai ayat ${ayat.nomorAyat} ke pembatas`}
+                      title={isBookmarked ? "Kelola pembatas" : "Tandai pembatas"}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
+                        isBookmarked
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                          : "text-slate-500 hover:bg-stone-200/70 hover:text-teal-700 sepia:text-[#6b5a48] dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-teal-400"
+                      }`}
+                    >
+                      <svg
+                        className="h-3.5 w-3.5"
+                        viewBox="0 0 24 24"
+                        fill={isBookmarked ? "currentColor" : "none"}
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const text = `${ayat.teksArab}\n\n"${ayat.teksIndonesia}"\n(QS. ${surah.namaLatin}: ${ayat.nomorAyat})`;
+                        try {
+                          await navigator.clipboard.writeText(text);
+                          setCopiedAyatNum(ayat.nomorAyat);
+                          window.setTimeout(
+                            () =>
+                              setCopiedAyatNum((prev) =>
+                                prev === ayat.nomorAyat ? null : prev
+                              ),
+                            1800
+                          );
+                        } catch {
+                          // Abaikan error clipboard
+                        }
+                      }}
+                      aria-label={`Salin ayat ${ayat.nomorAyat}`}
+                      title="Salin ayat"
+                      className="inline-flex h-8 items-center gap-1 rounded-full px-2 text-slate-500 transition hover:bg-stone-200/70 hover:text-teal-700 sepia:text-[#6b5a48] dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-teal-400"
+                    >
+                      {copiedAyatNum === ayat.nomorAyat ? (
+                        <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400">
+                          Tersalin
                         </span>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleToggleAyatAudio(ayat.nomorAyat, ayat.audio)
-                        }
-                        aria-label={
-                          isPlaying
-                            ? `Jeda audio ayat ${ayat.nomorAyat}`
-                            : `Putar audio ayat ${ayat.nomorAyat}`
-                        }
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                          isPlaying
-                            ? "border-teal-600 bg-teal-600 text-white"
-                            : "border-stone-200 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:text-[#2b241c] dark:border-white/[0.08] dark:text-slate-300"
-                        }`}
-                      >
-                        <span>{isPlaying ? "Jeda" : "Putar"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenBookmarkAyat(
-                            isPopoverOpen ? null : ayat.nomorAyat
-                          )
-                        }
-                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                          isBookmarked
-                            ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300"
-                            : "border-stone-200 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:text-[#2b241c] dark:border-white/[0.08] dark:text-slate-300"
-                        }`}
-                      >
-                        <span>{isBookmarked ? "Pembatas" : "Tandai"}</span>
-                      </button>
-                    </div>
+                      ) : (
+                        <svg
+                          className="h-3.5 w-3.5"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                      )}
+                    </button>
                   </div>
 
                   {isPopoverOpen && (
-                    <div className="mb-4 rounded-xl border border-stone-200 bg-white p-3.5 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
+                    <div className="mt-3 rounded-xl border border-stone-200 bg-white p-3.5 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
                       <div className="mb-2 flex items-center justify-between">
                         <p className="text-xs font-semibold">
                           Tandai Ayat {ayat.nomorAyat} ke Pembatas
@@ -863,26 +956,6 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                         </button>
                       </div>
                     </div>
-                  )}
-
-                  <p
-                    lang="ar"
-                    dir="rtl"
-                    className={`font-arabic text-right text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea] ${ARABIC_SIZE_CLASSES[arabicSize]}`}
-                  >
-                    {ayat.teksArab}
-                  </p>
-
-                  {showLatin && (
-                    <p className="mt-3 text-sm leading-relaxed font-medium text-teal-700 dark:text-teal-400">
-                      {ayat.teksLatin}
-                    </p>
-                  )}
-
-                  {showTranslation && (
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600 sepia:text-[#4a3e31] dark:text-slate-300">
-                      {ayat.teksIndonesia}
-                    </p>
                   )}
                 </article>
               );
@@ -1047,31 +1120,10 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
 
             {/* Ukuran Arab */}
             <div>
-              <p className="mb-1.5 text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-300">
+              <p className="mb-2 text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-300">
                 Ukuran Teks Arab
               </p>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { key: "sm", label: "Kecil" },
-                    { key: "md", label: "Sedang" },
-                    { key: "lg", label: "Besar" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => saveArabicSize(opt.key)}
-                    className={`rounded-xl border py-2 text-xs font-semibold transition ${
-                      arabicSize === opt.key
-                        ? "border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300"
-                        : "border-stone-200 text-slate-600 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <ArabicFontSizeControl value={arabicSize} />
             </div>
 
             {/* Saklar Latin & Terjemahan */}

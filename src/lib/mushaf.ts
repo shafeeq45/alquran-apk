@@ -2,6 +2,7 @@ export interface MushafAyah {
   globalNumber: number;
   numberInSurah: number;
   text: string;
+  tajweedText?: string;
   juz: number;
   surahNumber: number;
   surahArabicName: string;
@@ -72,8 +73,21 @@ export function getCachedMushafPage(page: number): MushafPageData | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as MushafPageData;
     if (parsed && parsed.page === page && Array.isArray(parsed.ayahs)) {
-      memoryCache.set(page, parsed);
-      return parsed;
+      const normalized: MushafPageData = {
+        ...parsed,
+        primarySurahName: parsed.ayahs[0]
+          ? getOfficialSurahName(
+              parsed.ayahs[0].surahNumber,
+              parsed.primarySurahName
+            )
+          : parsed.primarySurahName,
+        ayahs: parsed.ayahs.map((a) => ({
+          ...a,
+          surahLatinName: getOfficialSurahName(a.surahNumber, a.surahLatinName),
+        })),
+      };
+      memoryCache.set(page, normalized);
+      return normalized;
     }
     return null;
   } catch {
@@ -135,7 +149,10 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
       juz: a.juz,
       surahNumber: a.surah.number,
       surahArabicName: a.surah.name,
-      surahLatinName: a.surah.englishName,
+      surahLatinName: getOfficialSurahName(
+        a.surah.number,
+        a.surah.englishName
+      ),
       revelationType: a.surah.revelationType === "Meccan" ? "Mekah" : "Madinah",
       isSurahStart,
     };
@@ -144,7 +161,10 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
   const data: MushafPageData = {
     page: clamped,
     juz: ayahs[0].juz,
-    primarySurahName: ayahs[0].surahLatinName,
+    primarySurahName: getOfficialSurahName(
+      ayahs[0].surahNumber,
+      ayahs[0].surahLatinName
+    ),
     ayahs,
   };
 
@@ -161,4 +181,129 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
   }
 
   return data;
+}
+
+import { getOfficialSurahName } from "./surahNames";
+import { stripTajweedBismillahPrefix } from "./tajweed";
+
+const tajweedMemoryCache = new Map<number, Record<number, string>>();
+const TAJWEED_STORAGE_PREFIX = "bilalquran_tajweed_p_";
+
+/**
+ * Mengambil markup resmi Tajwid dari api.alquran.cloud edisi `quran-tajweed`
+ * per nomor global ayat untuk 1 halaman (1–604).
+ */
+export async function fetchMushafPageTajweedMap(
+  page: number
+): Promise<Record<number, string>> {
+  const clamped = Math.max(1, Math.min(604, Math.round(page)));
+  const mem = tajweedMemoryCache.get(clamped);
+  if (mem) return mem;
+
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(
+        `${TAJWEED_STORAGE_PREFIX}${clamped}`
+      );
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<number, string>;
+        if (parsed && typeof parsed === "object") {
+          tajweedMemoryCache.set(clamped, parsed);
+          return parsed;
+        }
+      }
+    } catch {
+      // Abaikan error storage
+    }
+  }
+
+  const res = await fetch(
+    `https://api.alquran.cloud/v1/page/${clamped}/quran-tajweed`
+  );
+  if (!res.ok) {
+    throw new Error(`Gagal memuat data tajwid halaman ${clamped}.`);
+  }
+
+  const json = (await res.json()) as {
+    code: number;
+    data?: {
+      ayahs?: {
+        number: number;
+        numberInSurah: number;
+        text: string;
+        surah: { number: number };
+      }[];
+    };
+  };
+
+  const ayahs = json.data?.ayahs;
+  if (!Array.isArray(ayahs) || ayahs.length === 0) {
+    throw new Error("Format tajwid tidak tersedia.");
+  }
+
+  const map: Record<number, string> = {};
+  for (const a of ayahs) {
+    let t = a.text.replace(/^\uFEFF/, "").trim();
+    if (a.numberInSurah === 1 && a.surah.number !== 1 && a.surah.number !== 9) {
+      t = stripTajweedBismillahPrefix(t);
+    }
+    map[a.number] = t;
+  }
+
+  tajweedMemoryCache.set(clamped, map);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        `${TAJWEED_STORAGE_PREFIX}${clamped}`,
+        JSON.stringify(map)
+      );
+    } catch {
+      // Abaikan jika kuota penuh
+    }
+  }
+  return map;
+}
+
+const AYAH_PAGE_PREFIX = "bilalquran_ayah_page_";
+
+/**
+ * Mencari nomor halaman Mushaf (1–604) untuk sebuah ayat memakai indeks resmi
+ * api.alquran.cloud (field `page`), lalu menyimpannya di localStorage.
+ */
+export async function resolveAyahPage(
+  surahNumber: number,
+  ayahNumber: number
+): Promise<number> {
+  const key = `${AYAH_PAGE_PREFIX}${surahNumber}_${ayahNumber}`;
+  if (typeof window !== "undefined") {
+    try {
+      const cached = Number(window.localStorage.getItem(key));
+      if (Number.isInteger(cached) && cached >= 1 && cached <= 604) {
+        return cached;
+      }
+    } catch {
+      // Abaikan error storage
+    }
+  }
+
+  const res = await fetch(
+    `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahNumber}/quran-uthmani`
+  );
+  if (!res.ok) {
+    throw new Error(`Gagal mencari halaman ayat (${res.status}).`);
+  }
+  const json = (await res.json()) as { data?: { page?: number } };
+  const page = json.data?.page;
+  if (typeof page !== "number" || page < 1 || page > 604) {
+    throw new Error("Halaman ayat tidak ditemukan.");
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(key, String(page));
+    } catch {
+      // Abaikan jika kuota penuh
+    }
+  }
+  return page;
 }

@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { downloadSurahAudio } from "@/lib/audioDownload";
 import { JUZ_LIST } from "@/lib/juz";
-import { getEstimatedJuzByPage } from "@/lib/mushaf";
+import { resolveAyahPage } from "@/lib/mushaf";
 import type { SurahSummary } from "@/lib/quran";
 import {
   BOOKMARK_COLOR_STYLES,
@@ -14,7 +14,6 @@ import {
   deleteCustomBookmarkLabel,
   getRawBookmarkLabels,
   getRawLastRead,
-  getStoredLastMushafPage,
   getStoredQari,
   parseBookmarkLabels,
   subscribeStorage,
@@ -26,9 +25,7 @@ interface QuranListClientProps {
   surahs: SurahSummary[];
 }
 
-type QuranTab = "surah" | "juz" | "halaman" | "bookmark";
-
-const ALL_PAGES = Array.from({ length: 604 }, (_, i) => i + 1);
+type QuranTab = "surah" | "juz" | "bookmark";
 
 function normalizeQuery(text: string): string {
   return text.toLowerCase().replace(/[-'\s]+/g, "");
@@ -78,8 +75,6 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
   const activeTab: QuranTab =
     tabParam === "juz"
       ? "juz"
-      : tabParam === "halaman"
-      ? "halaman"
       : tabParam === "bookmark"
       ? "bookmark"
       : "surah";
@@ -88,18 +83,14 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
   const [query, setQuery] = useState("");
   const [jumpPageInput, setJumpPageInput] = useState("");
   const [showInfo, setShowInfo] = useState(false);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
   const [downloadingNomor, setDownloadingNomor] = useState<number | null>(null);
-  const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
 
   const qari = useSyncExternalStore(subscribeStorage, getStoredQari, () => "05");
-  const lastMushafPage = useSyncExternalStore(
-    subscribeStorage,
-    getStoredLastMushafPage,
-    () => 1
-  );
   const rawLabels = useSyncExternalStore(
     subscribeStorage,
     getRawBookmarkLabels,
@@ -160,16 +151,6 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
     });
   }, [query, filteredSurahs]);
 
-  const filteredPages = useMemo(() => {
-    const trimmed = query.trim();
-    if (!trimmed) return ALL_PAGES;
-    return ALL_PAGES.filter(
-      (p) =>
-        String(p).includes(trimmed) ||
-        `juz ${getEstimatedJuzByPage(p)}`.includes(trimmed.toLowerCase())
-    );
-  }, [query]);
-
   const handleTabChange = (tab: QuranTab) => {
     if (tab === "surah") {
       router.replace("/quran", { scroll: false });
@@ -183,15 +164,29 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
     const num = Number(jumpPageInput);
     if (Number.isInteger(num) && num >= 1 && num <= 604) {
       router.push(`/halaman/${num}`);
+    } else {
+      setNote("Masukkan nomor halaman 1–604.");
+      window.setTimeout(() => setNote(null), 2500);
     }
   };
 
-  const handleDownload = async (
-    e: React.MouseEvent,
-    surah: SurahSummary
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
+  // Buka surat/juz langsung di halaman Mushaf awalnya (indeks resmi 604 halaman)
+  const handleOpenMushaf = async (surahNumber: number, ayat: number) => {
+    const key = `${surahNumber}:${ayat}`;
+    if (openingKey) return;
+    setOpeningKey(key);
+    try {
+      const page = await resolveAyahPage(surahNumber, ayat);
+      router.push(`/halaman/${page}?s=${surahNumber}&a=${ayat}`);
+    } catch {
+      setNote("Gagal memuat indeks halaman. Membuka Mode Surat sebagai gantinya.");
+      router.push(`/surat/${surahNumber}?ayat=${ayat}`);
+    } finally {
+      setOpeningKey(null);
+    }
+  };
+
+  const handleDownload = async (surah: SurahSummary) => {
     if (downloadingNomor !== null) return;
 
     const url =
@@ -201,18 +196,18 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
     if (!url) return;
 
     setDownloadingNomor(surah.nomor);
-    setDownloadNote(null);
+    setNote(null);
     const res = await downloadSurahAudio(url, surah.nomor, surah.namaLatin);
     setDownloadingNomor(null);
 
     if (res.ok) {
-      setDownloadNote(`Berhasil mengunduh ${res.filename}`);
+      setNote(`Berhasil mengunduh ${res.filename}`);
     } else {
-      setDownloadNote(
+      setNote(
         `Audio ${surah.namaLatin} dibuka di tab baru (pembatasan CORS browser).`
       );
     }
-    window.setTimeout(() => setDownloadNote(null), 3500);
+    window.setTimeout(() => setNote(null), 3500);
   };
 
   const handleCreateLabel = () => {
@@ -222,7 +217,6 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
 
   return (
     <div className="min-h-screen pb-24 md:pb-12">
-      {/* Top Bar Tipis */}
       <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-[#faf8f5]/95 backdrop-blur-md sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8]/95 dark:border-white/[0.08] dark:bg-[#111315]/95">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2.5">
@@ -300,7 +294,6 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
           </div>
         </div>
 
-        {/* Input Pencarian (muncul saat ikon Cari ditekan) */}
         {showSearch && (
           <div className="mx-auto max-w-3xl border-t border-stone-200/70 px-4 py-2.5 sepia:border-[#d8cbb0] dark:border-white/[0.06]">
             <input
@@ -318,17 +311,44 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
           </div>
         )}
 
-        {/* 4 Tab Garis Bawah Minimalis: SURAH | JUZ | HALAMAN | BOOKMARK */}
+        {/* Pintasan lompat halaman 1–604 */}
+        <form
+          onSubmit={handleJumpToPage}
+          className="mx-auto flex max-w-3xl items-center justify-end gap-1.5 border-t border-stone-200/70 px-4 py-1.5 sepia:border-[#d8cbb0] dark:border-white/[0.06]"
+        >
+          <label
+            htmlFor="jump-page"
+            className="text-[11px] font-medium text-slate-500 dark:text-slate-400"
+          >
+            Lompat ke halaman
+          </label>
+          <input
+            id="jump-page"
+            type="number"
+            min={1}
+            max={604}
+            value={jumpPageInput}
+            onChange={(e) => setJumpPageInput(e.target.value)}
+            placeholder="1–604"
+            className="w-20 rounded-lg border border-stone-200 bg-white px-2 py-1 text-center text-xs font-semibold outline-none focus:border-teal-500 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e] dark:text-[#f1f0ea]"
+          />
+          <button
+            type="submit"
+            className="rounded-lg bg-teal-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-700"
+          >
+            Buka
+          </button>
+        </form>
+
         <div
           role="tablist"
           aria-label="Navigasi daftar Qur'an"
-          className="mx-auto grid max-w-3xl grid-cols-4 border-t border-stone-200/70 sepia:border-[#d8cbb0] dark:border-white/[0.06]"
+          className="mx-auto grid max-w-3xl grid-cols-3 border-t border-stone-200/70 sepia:border-[#d8cbb0] dark:border-white/[0.06]"
         >
           {(
             [
               { id: "surah", label: "SURAH" },
               { id: "juz", label: "JUZ" },
-              { id: "halaman", label: "HALAMAN" },
               { id: "bookmark", label: "BOOKMARK" },
             ] as const
           ).map((tab) => {
@@ -354,21 +374,22 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
       </header>
 
       <main className="mx-auto max-w-3xl px-4">
-        {downloadNote && (
+        {note && (
           <p className="mt-3 rounded-xl border border-teal-500/20 bg-teal-500/10 px-3 py-2 text-xs text-teal-800 dark:text-teal-300">
-            {downloadNote}
+            {note}
           </p>
         )}
 
         {showInfo && (
-          <div className="mt-3 rounded-xl border border-stone-200 bg-white p-3.5 text-xs text-slate-600 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e] dark:text-slate-300">
-            Ketuk nama surat untuk membuka halaman Mushaf. Tekan ikon{" "}
-            <strong>↓</strong> untuk mengunduh audio murattal surat penuh sesuai
-            qari yang dipilih.
+          <div className="mt-3 rounded-xl border border-stone-200 bg-white p-3.5 text-xs leading-relaxed text-slate-600 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e] dark:text-slate-300">
+            Ketuk nama surat atau juz untuk membuka halaman Mushaf awalnya.
+            Ikon <strong>headphone</strong> membuka Mode Surat &amp; Audio,
+            ikon <strong>↓</strong> mengunduh audio murattal sesuai qari
+            terpilih.
           </div>
         )}
 
-        {/* TAB: SURAH (baris datar dengan garis pemisah tipis) */}
+        {/* TAB: SURAH */}
         {activeTab === "surah" && (
           <div className="divide-y divide-stone-200/80 sepia:divide-[#d8cbb0]/80 dark:divide-white/[0.08]">
             {filteredSurahs.length === 0 ? (
@@ -379,36 +400,62 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
               filteredSurahs.map((surah) => (
                 <div
                   key={surah.nomor}
-                  className="flex items-center justify-between gap-3 py-3.5 transition hover:bg-stone-100/60 sepia:hover:bg-[#ebe0c5]/40 dark:hover:bg-white/[0.02]"
+                  className="flex items-center justify-between gap-2 py-3.5 transition hover:bg-stone-100/60 sepia:hover:bg-[#ebe0c5]/40 dark:hover:bg-white/[0.02]"
                 >
-                  <Link
-                    href={`/surat/${surah.nomor}`}
-                    className="flex min-w-0 flex-1 items-center gap-3.5"
+                  <button
+                    type="button"
+                    onClick={() => handleOpenMushaf(surah.nomor, 1)}
+                    disabled={openingKey !== null}
+                    className="flex min-w-0 flex-1 items-center gap-3.5 text-left disabled:opacity-60"
                   >
                     <SurahStarIcon number={surah.nomor} />
                     <div className="min-w-0">
                       <h2 className="truncate text-sm font-semibold text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]">
                         {surah.namaLatin}
+                        {openingKey === `${surah.nomor}:1` && (
+                          <span className="ml-2 text-[11px] font-normal text-teal-600">
+                            membuka...
+                          </span>
+                        )}
                       </h2>
                       <p className="mt-0.5 truncate text-[11px] font-medium tracking-wide text-slate-500 uppercase sepia:text-[#6b5a48] dark:text-slate-400">
                         {surah.tempatTurun} | {surah.jumlahAyat} AYAT
                       </p>
                     </div>
-                  </Link>
+                  </button>
 
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <Link
-                      href={`/surat/${surah.nomor}`}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
                       lang="ar"
                       dir="rtl"
-                      className="font-arabic text-2xl leading-none text-teal-700 dark:text-teal-400"
+                      className="font-arabic mr-1 text-2xl leading-none text-teal-700 dark:text-teal-400"
                     >
                       {surah.nama}
+                    </span>
+
+                    <Link
+                      href={`/surat/${surah.nomor}`}
+                      aria-label={`Mode Surat & Audio ${surah.namaLatin}`}
+                      title="Mode Surat & Audio"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-200/80 text-slate-500 transition hover:border-teal-500/40 hover:text-teal-700 sepia:border-[#d8cbb0] sepia:text-[#6b5a48] dark:border-white/[0.08] dark:text-slate-400 dark:hover:border-teal-400/40 dark:hover:text-teal-400"
+                    >
+                      <svg
+                        className="h-3.5 w-3.5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+                        <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+                      </svg>
                     </Link>
 
                     <button
                       type="button"
-                      onClick={(e) => handleDownload(e, surah)}
+                      onClick={() => handleDownload(surah)}
                       disabled={downloadingNomor === surah.nomor}
                       aria-label={`Unduh audio ${surah.namaLatin}`}
                       title={`Unduh audio ${surah.namaLatin}`}
@@ -447,81 +494,30 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
               </div>
             ) : (
               filteredJuz.map((j) => (
-                <Link
+                <button
                   key={j.juz}
-                  href={`/surat/${j.startSurah}?ayat=${j.startAyat}`}
-                  className="flex items-center gap-3.5 py-3.5 transition hover:bg-stone-100/60 sepia:hover:bg-[#ebe0c5]/40 dark:hover:bg-white/[0.02]"
+                  type="button"
+                  onClick={() => handleOpenMushaf(j.startSurah, j.startAyat)}
+                  disabled={openingKey !== null}
+                  className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-stone-100/60 disabled:opacity-60 sepia:hover:bg-[#ebe0c5]/40 dark:hover:bg-white/[0.02]"
                 >
                   <SurahStarIcon number={j.juz} />
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-sm font-semibold text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]">
                       Juz {j.juz} &bull; {j.startSurahName} {j.startAyat} &ndash;{" "}
                       {j.endSurahName} {j.endAyat}
+                      {openingKey === `${j.startSurah}:${j.startAyat}` && (
+                        <span className="ml-2 text-[11px] font-normal text-teal-600">
+                          membuka...
+                        </span>
+                      )}
                     </h2>
                     <p className="mt-0.5 truncate text-xs text-slate-500 sepia:text-[#6b5a48] dark:text-slate-400">
                       {j.note}
                     </p>
                   </div>
-                </Link>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* TAB: HALAMAN (1–604) */}
-        {activeTab === "halaman" && (
-          <div className="pt-4">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200/80 bg-white p-3.5 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
-              <form
-                onSubmit={handleJumpToPage}
-                className="flex flex-1 items-center gap-2"
-              >
-                <input
-                  type="number"
-                  min={1}
-                  max={604}
-                  value={jumpPageInput}
-                  onChange={(e) => setJumpPageInput(e.target.value)}
-                  placeholder="Loncat halaman (1–604)..."
-                  className="w-full min-w-[140px] rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-500 sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.08] dark:bg-[#111315] dark:text-[#f1f0ea]"
-                />
-                <button
-                  type="submit"
-                  className="shrink-0 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
-                >
-                  Buka
                 </button>
-              </form>
-
-              <Link
-                href={`/halaman/${lastMushafPage}`}
-                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
-              >
-                Lanjut Hal. {lastMushafPage}
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              {filteredPages.slice(0, 120).map((pageNum) => (
-                <Link
-                  key={pageNum}
-                  href={`/halaman/${pageNum}`}
-                  className="flex flex-col items-center justify-center rounded-xl border border-stone-200/80 bg-white py-2.5 text-center transition hover:border-teal-500/50 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]"
-                >
-                  <span className="text-sm font-bold text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]">
-                    {pageNum}
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Juz {getEstimatedJuzByPage(pageNum)}
-                  </span>
-                </Link>
-              ))}
-            </div>
-            {filteredPages.length > 120 && (
-              <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">
-                Menampilkan 120 halaman pertama. Gunakan kolom &ldquo;Loncat
-                halaman&rdquo; di atas untuk langsung menuju halaman 1&ndash;604.
-              </p>
+              ))
             )}
           </div>
         )}
@@ -589,7 +585,6 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
               })}
             </div>
 
-            {/* Tambah Label Custom */}
             <div className="mt-4 rounded-2xl border border-stone-200/80 bg-white p-4 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
               <p className="mb-2.5 text-xs font-semibold text-slate-800 sepia:text-[#2b241c] dark:text-[#f1f0ea]">
                 Buat Label Pembatas Custom

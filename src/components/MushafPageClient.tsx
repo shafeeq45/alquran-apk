@@ -1,35 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   fetchMushafPage,
+  fetchMushafPageTajweedMap,
   getCachedMushafPage,
   type MushafPageData,
 } from "@/lib/mushaf";
 import {
   getStoredArabicSize,
   getStoredLastMushafPage,
+  getStoredShowTajweed,
+  getStoredSwipeDirection,
   getStoredTheme,
-  saveArabicSize,
   saveLastMushafPage,
+  saveShowTajweed,
+  saveSwipeDirection,
   saveTheme,
   subscribeStorage,
   type ArabicFontSize,
+  type SwipeDirection,
   type ThemeMode,
 } from "@/lib/storage";
+import { parseTajweedMarkup, TAJWEED_LEGEND } from "@/lib/tajweed";
+import ArabicFontSizeControl from "./ArabicFontSizeControl";
 import { applyThemeClass } from "./ThemeToggle";
 
 interface MushafPageClientProps {
   page: number;
 }
-
-const ARABIC_SIZE_CLASSES: Record<ArabicFontSize, string> = {
-  sm: "text-2xl leading-[2.3]",
-  md: "text-3xl sm:text-[2.15rem] leading-[2.45]",
-  lg: "text-[2.1rem] sm:text-[2.65rem] leading-[2.55]",
-};
 
 const ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
 function toArabicDigits(num: number): string {
@@ -39,17 +40,30 @@ function toArabicDigits(num: number): string {
     .join("");
 }
 
+function getArabicLineHeight(px: number): number {
+  if (px <= 16) return 2.25;
+  if (px <= 22) return 2.35;
+  if (px <= 30) return 2.4;
+  return 2.45;
+}
+
 function AyatOrnamentMarker({ number }: { number: number }) {
   const digits = toArabicDigits(number);
   return (
-    <span className="mx-1.5 inline-flex h-[1.35em] w-[1.35em] translate-y-[0.08em] items-center justify-center align-middle">
+    <span className="mx-[0.22em] inline-flex h-[1.3em] w-[1.3em] translate-y-[0.06em] items-center justify-center align-middle">
       <svg
         viewBox="0 0 36 36"
         className="h-full w-full text-teal-600/80 sepia:text-amber-800/80 dark:text-teal-400/80"
         fill="none"
         aria-hidden="true"
       >
-        <circle cx="18" cy="18" r="14.5" stroke="currentColor" strokeWidth="1.4" />
+        <circle
+          cx="18"
+          cy="18"
+          r="14.5"
+          stroke="currentColor"
+          strokeWidth="1.4"
+        />
         <circle
           cx="18"
           cy="18"
@@ -75,19 +89,38 @@ function AyatOrnamentMarker({ number }: { number: number }) {
 
 export default function MushafPageClient({ page }: MushafPageClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const [data, setData] = useState<MushafPageData | null>(() =>
     getCachedMushafPage(page)
   );
+  const [tajweedMap, setTajweedMap] = useState<Record<number, string> | null>(
+    null
+  );
+  const [tajweedStatus, setTajweedStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(!data);
   const [error, setError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [jumpInput, setJumpInput] = useState(String(page));
 
+  // Swipe touch state
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const arabicSize = useSyncExternalStore<ArabicFontSize>(
     subscribeStorage,
     getStoredArabicSize,
-    () => "lg"
+    () => 20
+  );
+  const showTajweed = useSyncExternalStore(
+    subscribeStorage,
+    getStoredShowTajweed,
+    () => false
+  );
+  const swipeDir = useSyncExternalStore<SwipeDirection>(
+    subscribeStorage,
+    getStoredSwipeDirection,
+    () => "rtl"
   );
   const currentTheme = useSyncExternalStore<ThemeMode>(
     subscribeStorage,
@@ -100,6 +133,7 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
     () => 1
   );
 
+  // Load main Uthmani page data
   useEffect(() => {
     if (data && data.page === page) return;
 
@@ -128,12 +162,84 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
     };
   }, [page, retryToken, data]);
 
+  // Load official Tajweed markup when toggled on
+  useEffect(() => {
+    if (!showTajweed || !data) return;
+    let cancelled = false;
+    fetchMushafPageTajweedMap(page)
+      .then((map) => {
+        if (!cancelled) {
+          setTajweedMap(map);
+          setTajweedStatus(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTajweedMap(null);
+          setTajweedStatus(
+            "Data tajwid warna sedang tidak dapat dimuat; menampilkan teks Uthmani polos."
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showTajweed, page, data]);
+
   // Prefetch next page lightly in background
   useEffect(() => {
     if (page < 604) {
       void fetchMushafPage(page + 1).catch(() => {});
     }
   }, [page]);
+
+  // Scroll & sorot ayat tujuan (?s=surat&a=ayat)
+  const targetS = searchParams.get("s");
+  const targetA = searchParams.get("a");
+  const hasData = data !== null;
+  useEffect(() => {
+    if (!hasData || !targetS || !targetA) return;
+    const key = `${targetS}-${targetA}`;
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`ayah-${key}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        setHighlightKey(key);
+      }
+    }, 200);
+    const clearTimer = window.setTimeout(() => setHighlightKey(null), 3800);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [hasData, targetS, targetA]);
+
+  // Horizontal swipe handler untuk pindah halaman 1–604
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    if (!t) return;
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const t = e.changedTouches[0];
+    if (!start || !t) return;
+
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 55 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+
+    // RTL buku Arab: geser kanan (dx > 0) = halaman berikutnya
+    const goNext = swipeDir === "rtl" ? dx > 0 : dx < 0;
+    if (goNext && page < 604) {
+      router.push(`/halaman/${page + 1}`);
+    } else if (!goNext && page > 1) {
+      router.push(`/halaman/${page - 1}`);
+    }
+  };
 
   const handleJumpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,16 +255,22 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
   };
 
   const isBookmarked = bookmarkedPage === page;
+  const lineHeight = getArabicLineHeight(arabicSize);
 
   return (
-    <div className="min-h-screen pb-20">
-      {/* Header Tipis */}
+    <div
+      className="min-h-screen pb-24"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      style={{ touchAction: "pan-y" }}
+    >
+      {/* Header Tipis & Rapi */}
       <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-[#faf8f5]/95 backdrop-blur-md sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8]/95 dark:border-white/[0.08] dark:bg-[#111315]/95">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             <Link
-              href="/quran?tab=halaman"
-              aria-label="Kembali ke daftar halaman"
+              href="/quran"
+              aria-label="Kembali ke daftar Qur'an"
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-700 transition hover:bg-stone-200/70 sepia:text-[#2b241c] dark:text-[#f1f0ea] dark:hover:bg-white/10"
             >
               <svg
@@ -173,20 +285,33 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
                 <path d="m15 18-6-6 6-6" />
               </svg>
             </Link>
-            <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 sm:text-base sepia:text-[#2b241c] dark:text-[#f1f0ea]">
-              Halaman {page}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-sm font-bold tracking-tight whitespace-nowrap text-slate-900 sm:text-base sepia:text-[#2b241c] dark:text-[#f1f0ea]">
+                Halaman {page}
+              </h1>
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {data && (
+              <Link
+                href={`/surat/${data.ayahs[0].surahNumber}`}
+                title="Mode Surat & Audio"
+                className="inline-flex h-8 items-center rounded-full border border-stone-200/90 px-2.5 text-[11px] font-medium text-slate-600 transition hover:border-teal-500/40 hover:text-teal-700 sepia:border-[#d8cbb0] sepia:text-[#4a3e31] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-teal-400/40 dark:hover:text-teal-300"
+              >
+                Audio &amp; Arti
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={() => saveLastMushafPage(page)}
               aria-label="Tandai halaman ini"
-              className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition ${
+              title={isBookmarked ? "Halaman ditandai" : "Tandai halaman ini"}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
                 isBookmarked
                   ? "border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-300"
-                  : "border-stone-200 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:text-[#2b241c] dark:border-white/[0.08] dark:text-slate-300"
+                  : "border-stone-200/90 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:text-[#2b241c] dark:border-white/[0.08] dark:text-slate-300"
               }`}
             >
               <svg
@@ -198,13 +323,13 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
               >
                 <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
               </svg>
-              <span>{isBookmarked ? "Ditandai" : "Tandai"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowSettings(true)}
               aria-label="Pengaturan Mushaf"
+              title="Pengaturan"
               className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-600 transition hover:bg-stone-200/70 sepia:text-[#2b241c] dark:text-slate-300 dark:hover:bg-white/10"
             >
               <svg
@@ -223,16 +348,24 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
           </div>
         </div>
 
-        {/* Sub-header Tipis: Nama Surat di Kiri, Juz di Kanan */}
-        <div className="mx-auto flex max-w-3xl items-center justify-between border-t border-stone-200/70 px-4 py-1.5 text-[11px] font-medium text-slate-500 sepia:border-[#d8cbb0] sepia:text-[#6b5a48] dark:border-white/[0.06] dark:text-slate-400">
-          <span>{data ? data.primarySurahName : "Memuat..."}</span>
-          <span className="text-teal-700 dark:text-teal-400">
+        {/* Sub-header Tipis: Nama Surat lengkap di kiri, Juz di kanan */}
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 border-t border-stone-200/70 px-4 py-1.5 text-[11px] font-medium text-slate-600 sepia:border-[#d8cbb0] sepia:text-[#6b5a48] dark:border-white/[0.06] dark:text-slate-300">
+          <span className="truncate">
+            {data ? data.primarySurahName : "Memuat..."}
+          </span>
+          <span className="shrink-0 text-teal-700 dark:text-teal-400">
             {data ? `Juz ${data.juz}` : ""}
           </span>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 pt-5">
+      <main className="animate-bilal-intro mx-auto max-w-3xl px-4 pt-5">
+        {showTajweed && tajweedStatus && (
+          <p className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+            {tajweedStatus}
+          </p>
+        )}
+
         {loading && !data ? (
           <div className="space-y-3 rounded-2xl border border-stone-200/80 bg-white p-6 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
             <div className="h-8 w-full animate-pulse rounded-lg bg-stone-200/70 dark:bg-white/5" />
@@ -258,35 +391,132 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
             </button>
           </div>
         ) : data ? (
-          <section className="rounded-2xl border border-stone-200/80 bg-white px-4 py-6 shadow-xs sm:px-8 sm:py-8 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
-            <div
-              lang="ar"
-              dir="rtl"
-              className={`font-arabic text-justify text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea] ${ARABIC_SIZE_CLASSES[arabicSize]}`}
-            >
-              {data.ayahs.map((ayah) => (
-                <span key={ayah.globalNumber}>
-                  {ayah.isSurahStart && (
-                    <div className="my-5 block rounded-xl border border-teal-700/20 px-4 py-3 text-center dark:border-teal-400/20">
-                      <p className="text-2xl leading-normal text-teal-700 dark:text-teal-400">
-                        {ayah.surahArabicName}
-                      </p>
-                      <p className="font-sans text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        {ayah.surahLatinName} &bull; {ayah.revelationType}
-                      </p>
-                      {ayah.surahNumber !== 1 && ayah.surahNumber !== 9 && (
-                        <p className="mt-2 border-t border-stone-200/60 pt-2 text-2xl leading-loose dark:border-white/[0.06]">
-                          بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  <span>
-                    {ayah.text}
-                    <AyatOrnamentMarker number={ayah.numberInSurah} />
-                  </span>
+          <section
+            aria-label={`Mushaf Halaman ${page}`}
+            className="relative rounded-2xl border-2 border-[#c28e5c]/45 bg-white p-2 shadow-sm sm:p-3 sepia:border-[#a65a3c]/45 sepia:bg-[#fbf5e6] dark:border-[#c9a962]/25 dark:bg-[#181b1e]"
+          >
+            {/* Bingkai Ornamen Dalam */}
+            <div className="relative rounded-xl border border-[#c28e5c]/30 px-4 pt-3 pb-7 sm:px-8 sm:pt-4 sm:pb-8 sepia:border-[#a65a3c]/30 dark:border-teal-500/20">
+              {/* Ornamen sudut SVG klasik */}
+              <svg
+                viewBox="0 0 28 28"
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 left-1 h-5 w-5 text-[#b57c49]/60 sepia:text-[#9c4e32]/65 dark:text-[#c9a962]/45"
+                fill="none"
+              >
+                <path d="M2 16V4a2 2 0 0 1 2-2h12" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
+              <svg
+                viewBox="0 0 28 28"
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 right-1 h-5 w-5 rotate-90 text-[#b57c49]/60 sepia:text-[#9c4e32]/65 dark:text-[#c9a962]/45"
+                fill="none"
+              >
+                <path d="M2 16V4a2 2 0 0 1 2-2h12" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
+              <svg
+                viewBox="0 0 28 28"
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-1 left-1 h-5 w-5 -rotate-90 text-[#b57c49]/60 sepia:text-[#9c4e32]/65 dark:text-[#c9a962]/45"
+                fill="none"
+              >
+                <path d="M2 16V4a2 2 0 0 1 2-2h12" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
+              <svg
+                viewBox="0 0 28 28"
+                aria-hidden="true"
+                className="pointer-events-none absolute right-1 bottom-1 h-5 w-5 rotate-180 text-[#b57c49]/60 sepia:text-[#9c4e32]/65 dark:text-[#c9a962]/45"
+                fill="none"
+              >
+                <path d="M2 16V4a2 2 0 0 1 2-2h12" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
+
+              {/* Header tepi atas bingkai: kapsul nama surat | nomor halaman | kapsul Juz */}
+              <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#c28e5c]/25 pb-2.5 text-[11px] sepia:border-[#a65a3c]/25 dark:border-[#c9a962]/20">
+                <span className="max-w-[44%] truncate rounded-full border border-[#c28e5c]/35 bg-[#c28e5c]/10 px-2.5 py-0.5 font-semibold text-[#7a4f25] sepia:border-[#a65a3c]/35 sepia:bg-[#a65a3c]/10 sepia:text-[#7c371d] dark:border-[#c9a962]/25 dark:bg-[#c9a962]/10 dark:text-[#dec27e]">
+                  {data.primarySurahName}
                 </span>
-              ))}
+                <span className="font-mono text-xs font-bold text-slate-600 sepia:text-[#5c4331] dark:text-slate-300">
+                  {page}
+                </span>
+                <span className="shrink-0 rounded-full border border-teal-600/30 bg-teal-500/10 px-2.5 py-0.5 font-semibold text-teal-800 sepia:border-[#a65a3c]/35 sepia:bg-[#a65a3c]/10 sepia:text-[#7c371d] dark:border-teal-400/25 dark:bg-teal-500/10 dark:text-teal-300">
+                  Juz {data.juz}
+                </span>
+              </div>
+
+              <div
+                lang="ar"
+                dir="rtl"
+                style={
+                  {
+                    fontSize: `${arabicSize}px`,
+                    lineHeight,
+                    "--mushaf-lh": String(lineHeight),
+                  } as React.CSSProperties
+                }
+                className="font-arabic mushaf-lines text-justify text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]"
+              >
+                {data.ayahs.map((ayah) => {
+                  const rawTajweed =
+                    showTajweed && tajweedMap
+                      ? tajweedMap[ayah.globalNumber]
+                      : null;
+                  const segments = rawTajweed
+                    ? parseTajweedMarkup(rawTajweed)
+                    : null;
+
+                  return (
+                    <span key={ayah.globalNumber}>
+                      {ayah.isSurahStart && (
+                        <div className="my-5 block rounded-xl border border-[#c28e5c]/35 px-4 py-3 text-center sepia:border-[#a65a3c]/35 dark:border-[#c9a962]/25">
+                          <p className="text-[1.15em] leading-normal text-teal-700 sepia:text-[#7c371d] dark:text-[#dec27e]">
+                            {ayah.surahArabicName}
+                          </p>
+                          <p className="font-sans text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            {ayah.surahLatinName} &bull; {ayah.revelationType}
+                          </p>
+                          {ayah.surahNumber !== 1 && ayah.surahNumber !== 9 && (
+                            <p className="mt-2 border-t border-stone-200/60 pt-2 text-[1.05em] leading-loose sepia:border-[#a65a3c]/20 dark:border-white/[0.06]">
+                              بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      <span
+                        id={`ayah-${ayah.surahNumber}-${ayah.numberInSurah}`}
+                        className={
+                          highlightKey ===
+                          `${ayah.surahNumber}-${ayah.numberInSurah}`
+                            ? "bg-teal-500/20"
+                            : undefined
+                        }
+                      >
+                        {segments
+                          ? segments.map((seg, i) =>
+                              seg.colorClass ? (
+                                <span
+                                  key={i}
+                                  className={`inline ${seg.colorClass}`}
+                                >
+                                  {seg.text}
+                                </span>
+                              ) : (
+                                <span key={i} className="inline">
+                                  {seg.text}
+                                </span>
+                              )
+                            )
+                          : ayah.text}
+                        <AyatOrnamentMarker number={ayah.numberInSurah} />
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           </section>
         ) : null}
@@ -336,9 +566,15 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
             <div />
           )}
         </nav>
+
+        <p className="mt-3 text-center text-[11px] text-slate-400 dark:text-slate-500">
+          {swipeDir === "rtl"
+            ? "Geser kanan untuk halaman berikutnya • Geser kiri untuk sebelumnya"
+            : "Geser kiri untuk halaman berikutnya • Geser kanan untuk sebelumnya"}
+        </p>
       </main>
 
-      {/* Modal Pengaturan Ukuran Arab & Tema */}
+      {/* Modal Pengaturan Cepat */}
       {showSettings && (
         <div
           role="dialog"
@@ -346,7 +582,7 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
           aria-label="Pengaturan Mushaf"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 backdrop-blur-xs sm:items-center"
         >
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
+          <div className="max-h-[88vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold">Pengaturan Mushaf</h2>
               <button
@@ -359,34 +595,82 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
             </div>
 
             <div>
-              <p className="mb-1.5 text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-300">
+              <p className="mb-2 text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-300">
                 Ukuran Teks Arab
               </p>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { key: "sm", label: "Kecil" },
-                    { key: "md", label: "Sedang" },
-                    { key: "lg", label: "Besar" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => saveArabicSize(opt.key)}
-                    className={`rounded-xl border py-2 text-xs font-semibold ${
-                      arabicSize === opt.key
-                        ? "border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300"
-                        : "border-stone-200 text-slate-600 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <ArabicFontSizeControl value={arabicSize} />
+            </div>
+
+            {/* Tajwid Warna */}
+            <div className="border-t border-stone-200/70 pt-3 dark:border-white/[0.06]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-200">
+                  Tajwid Warna
+                </span>
+                <button
+                  type="button"
+                  onClick={() => saveShowTajweed(!showTajweed)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                    showTajweed
+                      ? "bg-teal-600 text-white"
+                      : "bg-stone-200 text-slate-600 dark:bg-white/10 dark:text-slate-300"
+                  }`}
+                >
+                  {showTajweed ? "On" : "Off"}
+                </button>
+              </div>
+              {showTajweed && (
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl border border-stone-200/70 bg-stone-50/70 p-2.5 text-[10px] sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.06] dark:bg-[#111315]">
+                  {TAJWEED_LEGEND.map((item) => (
+                    <div key={item.label} className="flex items-center gap-1.5">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`}
+                      />
+                      <span className="truncate text-slate-700 dark:text-slate-300">
+                        {item.label}
+                      </span>
+                    </div>
+                  ))}
+                  <p className="col-span-2 mt-1 border-t border-stone-200/60 pt-1 text-[10px] text-amber-700 dark:border-white/[0.06] dark:text-amber-300">
+                    Sumber markup: quran-tajweed. Tetap rujuk mushaf cetak
+                    ter-tashih.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Arah Geser */}
+            <div className="border-t border-stone-200/70 pt-3 dark:border-white/[0.06]">
+              <p className="mb-1.5 text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-300">
+                Arah Geser Halaman
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveSwipeDirection("rtl")}
+                  className={`rounded-xl border py-2 text-xs font-semibold ${
+                    swipeDir === "rtl"
+                      ? "border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300"
+                      : "border-stone-200 text-slate-600 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
+                  }`}
+                >
+                  RTL (Buku Arab)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => saveSwipeDirection("ltr")}
+                  className={`rounded-xl border py-2 text-xs font-semibold ${
+                    swipeDir === "ltr"
+                      ? "border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300"
+                      : "border-stone-200 text-slate-600 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
+                  }`}
+                >
+                  LTR (Buku Latin)
+                </button>
               </div>
             </div>
 
-            <div>
+            <div className="border-t border-stone-200/70 pt-3 dark:border-white/[0.06]">
               <p className="mb-1.5 text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-300">
                 Tema Baca
               </p>
