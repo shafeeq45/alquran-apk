@@ -11,13 +11,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ALARM_TRIGGER_EVENT } from "@/lib/alarm";
-import { downloadSurahAudio } from "@/lib/audioDownload";
 import { getJuzForSurahAndAyat } from "@/lib/juz";
 import {
   deleteOfflineAudio,
   downloadAndSaveOfflineAudio,
+  estimateAudioSizeBytes,
   findOfflineAlternativesForSurah,
   getOfflineAudio,
+  type OfflineAudioMeta,
 } from "@/lib/offlineAudio";
 import { fetchSurahTajweedMap } from "@/lib/mushaf";
 import {
@@ -25,6 +26,7 @@ import {
   getQariMeta,
   QARI_LIST,
   resolveAyatAudio,
+  sanitizeArabicText,
   type QariKey,
   type SurahDetail,
 } from "@/lib/quran";
@@ -171,6 +173,11 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
   const [downloadingAudio, setDownloadingAudio] = useState(false);
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  const [offlineAlt, setOfflineAlt] = useState<OfflineAudioMeta | null>(null);
+  const [confirmAudioDownload, setConfirmAudioDownload] = useState<{
+    bytes: number;
+    exact: boolean;
+  } | null>(null);
   const [isSavedOffline, setIsSavedOffline] = useState(false);
   const [playingOffline, setPlayingOffline] = useState(false);
   const offlineBlobUrlRef = useRef<string | null>(null);
@@ -463,7 +470,6 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   const handleDownloadSurahAudio = async () => {
     if (downloadingAudio) return;
 
-    // Jika sudah tersimpan offline, klik lagi untuk menghapus dari penyimpanan lokal
     if (isSavedOffline) {
       await deleteOfflineAudio(qari, surah.nomor);
       setIsSavedOffline(false);
@@ -473,46 +479,33 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       return;
     }
 
-    const meta = getQariMeta(qari);
-    if (meta.supportsOfflineDownload) {
-      setDownloadingAudio(true);
-      setDownloadNote("Menyimpan audio ke dalam aplikasi...");
-      try {
-        await downloadAndSaveOfflineAudio(qari, surah.nomor, (loaded, total) => {
-          if (total > 0) {
-            const pct = Math.round((loaded / total) * 100);
-            setDownloadNote(`Mengunduh offline... ${pct}%`);
-          }
-        });
-        setIsSavedOffline(true);
-        setDownloadNote("Tersimpan Offline — bisa diputar tanpa internet!");
-        window.setTimeout(() => setDownloadNote(null), 3500);
-      } catch (err) {
-        setDownloadNote(
-          err instanceof Error ? err.message : "Gagal menyimpan audio offline."
-        );
-      } finally {
-        setDownloadingAudio(false);
-      }
-      return;
-    }
+    const est = await estimateAudioSizeBytes(qari, surah.nomor, surah.jumlahAyat);
+    setConfirmAudioDownload(est);
+  };
 
-    // Qori' equran.id belum mendukung CORS fetch ke IndexedDB -> fallback file tab
-    const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
-    if (!url) return;
+  const handleConfirmAudioDownload = async () => {
+    setConfirmAudioDownload(null);
+    if (downloadingAudio) return;
+
     setDownloadingAudio(true);
-    setDownloadNote(null);
-    const res = await downloadSurahAudio(url, surah.nomor, surah.namaLatin);
-    setDownloadingAudio(false);
-
-    if (res.ok) {
-      setDownloadNote(`Berhasil mengunduh ${res.filename}`);
+    setDownloadNote("Menyimpan audio ke dalam aplikasi...");
+    try {
+      await downloadAndSaveOfflineAudio(qari, surah.nomor, (loaded, total) => {
+        if (total > 0) {
+          const pct = Math.round((loaded / total) * 100);
+          setDownloadNote(`Mengunduh offline... ${pct}%`);
+        }
+      });
+      setIsSavedOffline(true);
+      setOfflineAlt(null);
+      setDownloadNote("Tersimpan Offline — siap diputar tanpa internet!");
       window.setTimeout(() => setDownloadNote(null), 3500);
-    } else {
+    } catch (err) {
       setDownloadNote(
-        `${meta.name} belum mendukung simpan offline di aplikasi (CORS). Pilih qori' mp3quran (mis. Maher Al-Muaiqly) untuk unduh offline.`
+        err instanceof Error ? err.message : "Gagal menyimpan audio offline."
       );
-      window.setTimeout(() => setDownloadNote(null), 5000);
+    } finally {
+      setDownloadingAudio(false);
     }
   };
 
@@ -586,12 +579,16 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       const alts = await findOfflineAlternativesForSurah(surah.nomor, qari);
-      setDownloadNote(
-        alts.length > 0
-          ? `Sedang offline. Surat ini tersedia offline dengan qori': ${alts[0].qoriName}.`
-          : "Sedang offline dan audio surat ini belum disimpan."
-      );
-      window.setTimeout(() => setDownloadNote(null), 4500);
+      if (alts.length > 0) {
+        setOfflineAlt(alts[0]);
+        setDownloadNote(
+          `Sedang offline. Tersedia offline untuk qori': ${alts[0].qoriName}.`
+        );
+      } else {
+        setOfflineAlt(null);
+        setDownloadNote("Sedang offline dan audio surat ini belum disimpan.");
+        window.setTimeout(() => setDownloadNote(null), 4500);
+      }
       return;
     }
 
@@ -898,21 +895,46 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                         : "hover:bg-stone-100/70 sepia:hover:bg-[#ebe0c5]/60 dark:hover:bg-white/[0.04]"
                     }`}
                   >
-                    {showTajweed && tajweedMap && tajweedMap[ayat.nomorAyat]
-                      ? parseTajweedMarkup(tajweedMap[ayat.nomorAyat]).map(
-                          (seg, i) =>
-                            seg.colorClass ? (
-                              <span key={i} className={`inline ${seg.colorClass}`}>
-                                {seg.text}
-                              </span>
-                            ) : (
-                              <span key={i} className="inline">
-                                {seg.text}
-                              </span>
-                            )
-                        )
-                      : ayat.teksArab}
-                    <AyatOrnamentMarker number={ayat.nomorAyat} />
+                    {(() => {
+                      if (showTajweed && tajweedMap && tajweedMap[ayat.nomorAyat]) {
+                        return (
+                          <>
+                            {parseTajweedMarkup(tajweedMap[ayat.nomorAyat]).map(
+                              (seg, i) =>
+                                seg.colorClass ? (
+                                  <span key={i} className={`inline ${seg.colorClass}`}>
+                                    {seg.text}
+                                  </span>
+                                ) : (
+                                  <span key={i} className="inline">
+                                    {seg.text}
+                                  </span>
+                                )
+                            )}
+                            <AyatOrnamentMarker number={ayat.nomorAyat} />
+                          </>
+                        );
+                      }
+                      const clean = sanitizeArabicText(ayat.teksArab);
+                      const lastSpace = clean.lastIndexOf(" ");
+                      if (lastSpace === -1) {
+                        return (
+                          <span className="whitespace-nowrap">
+                            {clean}
+                            <AyatOrnamentMarker number={ayat.nomorAyat} />
+                          </span>
+                        );
+                      }
+                      return (
+                        <>
+                          {clean.slice(0, lastSpace + 1)}
+                          <span className="whitespace-nowrap">
+                            {clean.slice(lastSpace + 1)}
+                            <AyatOrnamentMarker number={ayat.nomorAyat} />
+                          </span>
+                        </>
+                      );
+                    })()}
                   </span>
                 );
               })}
@@ -983,7 +1005,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                               </span>
                             )
                         )
-                      : ayat.teksArab}
+                      : sanitizeArabicText(ayat.teksArab)}
                   </p>
 
                   {showLatin && (
@@ -1546,8 +1568,52 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
         </div>
       )}
 
-      {/* Floating Audio Player Ramping & Collapsible */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200/90 bg-white/95 backdrop-blur-md sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6]/95 dark:border-white/[0.08] dark:bg-[#181b1e]/95">
+      {/* Modal Konfirmasi Unduh Audio Offline */}
+      {confirmAudioDownload && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setConfirmAudioDownload(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]"
+          >
+            <h3 className="text-sm font-bold">Simpan Audio Offline?</h3>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              Simpan murottal <strong>{surah.namaLatin}</strong> ({activeQariMeta.name})
+              ke dalam aplikasi agar dapat diputar tanpa internet. Perkiraan ukuran:{" "}
+              <strong>
+                {confirmAudioDownload.exact ? "" : "±"}
+                {confirmAudioDownload.bytes < 1024 * 1024
+                  ? `${Math.max(1, Math.round(confirmAudioDownload.bytes / 1024))} KB`
+                  : `${(confirmAudioDownload.bytes / (1024 * 1024)).toFixed(1)} MB`}
+              </strong>
+              .
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmAudioDownload(null)}
+                className="rounded-lg border border-stone-200 px-3.5 py-1.5 text-xs font-semibold dark:border-white/[0.08]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAudioDownload}
+                className="rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
+              >
+                Unduh Sekarang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Audio Player Ramping 2 Baris Kompak (anti terpotong di HP) */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6]/95 dark:border-white/[0.08] dark:bg-[#181b1e]/95">
         <div className="mx-auto max-w-3xl px-4 py-2.5">
           {audioFallbackToast && (
             <p className="mb-2 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
@@ -1555,30 +1621,35 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
             </p>
           )}
           {downloadNote && (
-            <p className="mb-2 rounded-lg bg-teal-500/10 px-2.5 py-1 text-[11px] font-medium text-teal-700 dark:text-teal-300">
-              {downloadNote}
-            </p>
-          )}
-
-          {!playerMinimized && (
-            <div className="mb-2 flex items-center gap-2.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-              <span>{formatTime(fullCurrentTime)}</span>
-              <input
-                type="range"
-                min={0}
-                max={fullDuration || 0}
-                value={fullCurrentTime}
-                onChange={handleSeek}
-                disabled={!fullDuration}
-                aria-label="Posisi audio surat"
-                className="h-1 flex-1 cursor-pointer accent-teal-600 disabled:cursor-default dark:accent-teal-400"
-              />
-              <span>{formatTime(fullDuration)}</span>
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-teal-500/10 px-2.5 py-1 text-[11px] font-medium text-teal-700 dark:text-teal-300">
+              <span>{downloadNote}</span>
+              {offlineAlt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const altId = offlineAlt.qoriId;
+                    setOfflineAlt(null);
+                    setDownloadNote(null);
+                    void handleQariChange(altId).then(() => {
+                      const el = fullAudioRef.current;
+                      if (el) {
+                        el.play()
+                          .then(() => setIsFullPlaying(true))
+                          .catch(() => setIsFullPlaying(false));
+                      }
+                    });
+                  }}
+                  className="shrink-0 rounded-md bg-teal-600 px-2 py-0.5 text-[10px] font-semibold text-white"
+                >
+                  Putar {offlineAlt.qoriName.split(" ")[0]}
+                </button>
+              )}
             </div>
           )}
 
+          {/* Baris 1: Play/Pause + Info Track Lega + Tombol Offline + Minimize */}
           <div className="flex items-center justify-between gap-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleToggleFullAudio}
@@ -1590,99 +1661,64 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white transition hover:bg-teal-700"
               >
                 {isFullPlaying ? (
-                  <svg
-                    className="h-3.5 w-3.5"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                  >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
                     <rect x="6" y="4" width="4" height="16" rx="1" />
                     <rect x="14" y="4" width="4" height="16" rx="1" />
                   </svg>
                 ) : (
-                  <svg
-                    className="h-3.5 w-3.5 translate-x-0.5"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                  >
+                  <svg className="h-3.5 w-3.5 translate-x-0.5" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M8 5.14v14l11-7-11-7z" />
                   </svg>
                 )}
               </button>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]">
                   {surah.namaLatin}
                 </p>
-                {!playerMinimized && (
-                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                    {playingAyat !== null
-                      ? `Ayat ${playingAyat} • ${activeAyatQariName ?? activeQariMeta.name}`
-                      : isFullPlaying
-                      ? `${playingOffline ? "Offline" : "Surat Penuh"} • ${activeQariMeta.name}`
-                      : isSavedOffline
-                      ? `Tersimpan Offline • ${activeQariMeta.name}`
-                      : activeQariMeta.name}
-                  </p>
-                )}
+                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {playingAyat !== null
+                    ? `Ayat ${playingAyat} • ${activeAyatQariName ?? activeQariMeta.name}`
+                    : isFullPlaying
+                    ? `${playingOffline ? "Offline" : "Surat Penuh"} • ${activeQariMeta.name}`
+                    : isSavedOffline
+                    ? `Tersimpan Offline • ${activeQariMeta.name}`
+                    : activeQariMeta.name}
+                </p>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              {!playerMinimized && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleDownloadSurahAudio}
-                    disabled={downloadingAudio}
-                    aria-label={
-                      isSavedOffline
-                        ? "Hapus audio offline surat"
-                        : "Simpan audio surat untuk offline"
-                    }
-                    title={
-                      isSavedOffline
-                        ? "Tersimpan offline (klik untuk hapus)"
-                        : "Simpan audio offline"
-                    }
-                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
-                      isSavedOffline
-                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                        : "border-stone-200 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
-                    }`}
-                  >
-                    {isSavedOffline ? (
-                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    ) : (
-                      <svg
-                        className="h-3.5 w-3.5"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M12 3v12m0 0-4-4m4 4 4-4" />
-                        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-                      </svg>
-                    )}
-                  </button>
-
-                  <div className="w-[150px] sm:w-[215px]">
-                    <CustomPicker
-                      value={qari}
-                      onChange={(id) => handleQariChange(id as QariKey)}
-                      groups={QARI_PICKER_GROUPS}
-                      ariaLabel="Pilih Qari"
-                      title="Pilih Qari"
-                      align="right"
-                      openDirection="up"
-                      compact
-                    />
-                  </div>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={handleDownloadSurahAudio}
+                disabled={downloadingAudio}
+                aria-label={
+                  isSavedOffline
+                    ? "Hapus audio offline surat"
+                    : "Simpan audio surat untuk offline"
+                }
+                title={
+                  isSavedOffline
+                    ? "Tersimpan offline (klik untuk hapus)"
+                    : "Simpan audio offline"
+                }
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                  isSavedOffline
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    : "border-stone-200 text-slate-600 hover:border-teal-500/40 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
+                }`}
+              >
+                {isSavedOffline ? (
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                ) : (
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                )}
+              </button>
 
               <button
                 type="button"
@@ -1711,6 +1747,36 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
               </button>
             </div>
           </div>
+
+          {/* Baris 2: Seek bar & Pemilih Qori' lega */}
+          {!playerMinimized && (
+            <div className="mt-2 space-y-1.5">
+              <div className="flex items-center gap-2 text-[10.5px] tabular-nums text-slate-500 dark:text-slate-400">
+                <span>{formatTime(fullCurrentTime)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={fullDuration || 0}
+                  value={fullCurrentTime}
+                  onChange={handleSeek}
+                  disabled={!fullDuration}
+                  aria-label="Posisi audio surat"
+                  className="h-1 flex-1 cursor-pointer accent-teal-600 disabled:cursor-default dark:accent-teal-400"
+                />
+                <span>{formatTime(fullDuration)}</span>
+              </div>
+              <CustomPicker
+                value={qari}
+                onChange={(id) => void handleQariChange(id as QariKey)}
+                groups={QARI_PICKER_GROUPS}
+                ariaLabel="Pilih Qari"
+                title="Pilih Qari"
+                align="left"
+                openDirection="up"
+                compact
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>

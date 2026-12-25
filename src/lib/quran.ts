@@ -20,20 +20,61 @@ export interface QariOption {
   hasPerAyat: boolean;
   supportsOfflineDownload: boolean;
   server?: string;
+  offlineServer?: string;
   everyayahFolder?: string;
 }
 
-// 12 qori' terverifikasi memiliki audio Per Surat & Per Ayat:
-// - 6 resmi equran.id v2 (01–06) -> ACAO: null (streaming online saja)
-// - 6 mp3quran.net v3 + everyayah.com -> ACAO: * (terverifikasi bisa diunduh offline)
-// 1 qori' Surat Penuh Saja: Abu Bakr Ash-Shatri -> ACAO: * (bisa diunduh offline)
+// Semua 13 qori' memiliki URL MP3 surat penuh CORS-terbuka (ACAO: *, HTTP 200) di cdn.mp3quran.net
+// sehingga seluruh qori' dapat diunduh langsung ke IndexedDB dalam aplikasi tanpa membuka browser.
 export const QARI_LIST: QariOption[] = [
-  { id: "05", name: "Misyari Rasyid Al-Afasi", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
-  { id: "06", name: "Yasser Al-Dosari", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
-  { id: "03", name: "Abdurrahman as-Sudais", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
-  { id: "01", name: "Abdullah Al-Juhany", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
-  { id: "02", name: "Abdul Muhsin Al-Qasim", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
-  { id: "04", name: "Ibrahim Al-Dossari", source: "equran", hasPerAyat: true, supportsOfflineDownload: false },
+  {
+    id: "05",
+    name: "Misyari Rasyid Al-Afasi",
+    source: "equran",
+    hasPerAyat: true,
+    supportsOfflineDownload: true,
+    offlineServer: "https://cdn.mp3quran.net/audio/mishary-alafasy/r1/",
+  },
+  {
+    id: "06",
+    name: "Yasser Al-Dosari",
+    source: "equran",
+    hasPerAyat: true,
+    supportsOfflineDownload: true,
+    offlineServer: "https://cdn.mp3quran.net/audio/yasser-dosari/r1/",
+  },
+  {
+    id: "03",
+    name: "Abdurrahman as-Sudais",
+    source: "equran",
+    hasPerAyat: true,
+    supportsOfflineDownload: true,
+    offlineServer: "https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1/",
+  },
+  {
+    id: "01",
+    name: "Abdullah Al-Juhany",
+    source: "equran",
+    hasPerAyat: true,
+    supportsOfflineDownload: true,
+    offlineServer: "https://cdn.mp3quran.net/audio/abdullah-juhani/r1/",
+  },
+  {
+    id: "02",
+    name: "Abdul Muhsin Al-Qasim",
+    source: "equran",
+    hasPerAyat: true,
+    supportsOfflineDownload: true,
+    offlineServer: "https://cdn.mp3quran.net/audio/abdulmohsen-qasim/r1/",
+  },
+  {
+    id: "04",
+    name: "Ibrahim Al-Dossari",
+    source: "equran",
+    hasPerAyat: true,
+    supportsOfflineDownload: true,
+    offlineServer: "https://cdn.mp3quran.net/audio/ibrahim-dosari/r2/",
+  },
   {
     id: "mp3-maher",
     name: "Maher Al-Muaiqly",
@@ -113,6 +154,28 @@ export function getFullSurahAudioUrl(
   }
   if (!audioFullMap) return undefined;
   return audioFullMap[qariId] || audioFullMap["05"] || Object.values(audioFullMap)[0];
+}
+
+/**
+ * URL MP3 surat penuh dengan header CORS terbuka (Access-Control-Allow-Origin: *)
+ * untuk unduhan offline ke IndexedDB dalam aplikasi.
+ */
+export function getOfflineAudioDownloadUrl(
+  qariId: QariKey,
+  surahNumber: number
+): string | undefined {
+  const meta = getQariMeta(qariId);
+  const base = meta.offlineServer ?? meta.server;
+  if (!base) return undefined;
+  return `${base}${String(surahNumber).padStart(3, "0")}.mp3`;
+}
+
+/**
+ * Membersihkan simbol khusus Arabic Extended-A (seperti U+08D6 tanda ruku' Kemenag)
+ * yang tidak memiliki glyph pada font Scheherazade New / Amiri sehingga tampil kotak (□).
+ */
+export function sanitizeArabicText(text: string): string {
+  return text.replace(/[\u08D3-\u08E1]/g, "").replace(/\s+$/, "");
 }
 
 export interface ResolvedAyatAudio {

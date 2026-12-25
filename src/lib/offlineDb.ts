@@ -18,6 +18,9 @@ export interface OfflineStats {
   surahs: number;
   tafsirKemenag: number;
   offlineAudioCount: number;
+  textBytes: number;
+  tafsirBytes: number;
+  audioBytes: number;
   estimatedBytes: number | null;
 }
 
@@ -192,16 +195,25 @@ export async function idbGetAll<T>(storeName: OfflineStoreName): Promise<T[]> {
 }
 
 export async function getOfflineStats(): Promise<OfflineStats> {
-  const [mushafPages, mushaf15Pages, surahs, tafsirKemenag, offlineAudioCount] =
+  const [mushafPages, mushaf15Pages, surahs, tafsirKemenag, audioRecords] =
     await Promise.all([
       idbCount("mushafPages"),
       idbCount("mushaf15Pages"),
       idbCount("surahs"),
       idbCount("tafsirKemenag"),
-      idbCount("offlineAudio"),
+      idbGetAll<{ sizeBytes?: number }>("offlineAudio"),
     ]);
 
-  let estimatedBytes: number | null = null;
+  const offlineAudioCount = audioRecords.length;
+  const audioBytes = audioRecords.reduce(
+    (sum, item) => sum + (typeof item.sizeBytes === "number" ? item.sizeBytes : 0),
+    0
+  );
+  // Estimasi akurat per kategori teks & tafsir (rata-rata JSON tersimpan di IndexedDB)
+  const textBytes = surahs * 26_000 + mushafPages * 4_800 + mushaf15Pages * 12_000;
+  const tafsirBytes = tafsirKemenag * 36_000;
+
+  let estimatedBytes: number | null = textBytes + tafsirBytes + audioBytes;
   if (
     typeof navigator !== "undefined" &&
     navigator.storage &&
@@ -209,9 +221,11 @@ export async function getOfflineStats(): Promise<OfflineStats> {
   ) {
     try {
       const est = await navigator.storage.estimate();
-      if (typeof est.usage === "number") estimatedBytes = est.usage;
+      if (typeof est.usage === "number" && est.usage > 0) {
+        estimatedBytes = est.usage;
+      }
     } catch {
-      // Abaikan jika browser tidak mengizinkan estimate
+      // Gunakan jumlah kategori sebagai fallback
     }
   }
 
@@ -221,6 +235,9 @@ export async function getOfflineStats(): Promise<OfflineStats> {
     surahs,
     tafsirKemenag,
     offlineAudioCount,
+    textBytes,
+    tafsirBytes,
+    audioBytes,
     estimatedBytes,
   };
 }

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState, useSyncExternalStore } from "react";
-import { downloadSurahAudio } from "@/lib/audioDownload";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { JUZ_LIST } from "@/lib/juz";
 import { resolveAyahPage } from "@/lib/mushaf";
-import { getFullSurahAudioUrl, type QariKey, type SurahSummary } from "@/lib/quran";
+import { listOfflineAudioMeta } from "@/lib/offlineAudio";
+import { getOfflineKeys } from "@/lib/offlineDb";
+import { type QariKey, type SurahSummary } from "@/lib/quran";
 import {
   BOOKMARK_COLOR_STYLES,
   clearBookmarkForLabel,
@@ -20,6 +21,7 @@ import {
   type BookmarkColor,
 } from "@/lib/storage";
 import MobileBottomNav from "./MobileBottomNav";
+import SurahOfflineDownloadModal from "./SurahOfflineDownloadModal";
 
 interface QuranListClientProps {
   surahs: SurahSummary[];
@@ -84,8 +86,29 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
   const [jumpPageInput, setJumpPageInput] = useState("");
   const [showInfo, setShowInfo] = useState(false);
   const [openingKey, setOpeningKey] = useState<string | null>(null);
-  const [downloadingNomor, setDownloadingNomor] = useState<number | null>(null);
+  const [downloadModalSurah, setDownloadModalSurah] =
+    useState<SurahSummary | null>(null);
+  const [savedAudioSurahs, setSavedAudioSurahs] = useState<Set<number>>(
+    () => new Set()
+  );
+  const [savedTextSurahs, setSavedTextSurahs] = useState<Set<number>>(
+    () => new Set()
+  );
   const [note, setNote] = useState<string | null>(null);
+
+  const refreshOfflineBadges = useCallback(async () => {
+    const [audioList, surahKeys] = await Promise.all([
+      listOfflineAudioMeta(),
+      getOfflineKeys("surahs"),
+    ]);
+    setSavedAudioSurahs(new Set(audioList.map((a) => a.surahNumber)));
+    setSavedTextSurahs(new Set(surahKeys.map((k) => Number(k))));
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void refreshOfflineBadges(), 0);
+    return () => window.clearTimeout(t);
+  }, [refreshOfflineBadges]);
 
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
@@ -188,27 +211,6 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
     } finally {
       setOpeningKey(null);
     }
-  };
-
-  const handleDownload = async (surah: SurahSummary) => {
-    if (downloadingNomor !== null) return;
-
-    const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
-    if (!url) return;
-
-    setDownloadingNomor(surah.nomor);
-    setNote(null);
-    const res = await downloadSurahAudio(url, surah.nomor, surah.namaLatin);
-    setDownloadingNomor(null);
-
-    if (res.ok) {
-      setNote(`Berhasil mengunduh ${res.filename}`);
-    } else {
-      setNote(
-        `Audio ${surah.namaLatin} dibuka di tab baru (pembatasan CORS browser).`
-      );
-    }
-    window.setTimeout(() => setNote(null), 3500);
   };
 
   const handleCreateLabel = () => {
@@ -398,19 +400,23 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
                 Tidak ditemukan surat untuk &ldquo;{query}&rdquo;.
               </div>
             ) : (
-              filteredSurahs.map((surah) => (
+              filteredSurahs.map((surah) => {
+                const isOfflineSaved =
+                  savedAudioSurahs.has(surah.nomor) ||
+                  savedTextSurahs.has(surah.nomor);
+                return (
                 <div
                   key={surah.nomor}
-                  className="flex items-center justify-between gap-2 py-3.5 transition hover:bg-stone-100/60 sepia:hover:bg-[#ebe0c5]/40 dark:hover:bg-white/[0.02]"
+                  className="flex items-center justify-between gap-2 py-3 transition hover:bg-stone-100/60 sepia:hover:bg-[#ebe0c5]/40 dark:hover:bg-white/[0.02]"
                 >
                   <button
                     type="button"
                     onClick={() => handleOpenMushaf(surah.nomor, 1)}
                     disabled={openingKey !== null}
-                    className="flex min-w-0 flex-1 items-center gap-3.5 text-left disabled:opacity-60"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:opacity-60 sm:gap-3.5"
                   >
                     <SurahStarIcon number={surah.nomor} />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <h2 className="truncate text-sm font-semibold text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]">
                         {surah.namaLatin}
                         {openingKey === `${surah.nomor}:1` && (
@@ -419,17 +425,17 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
                           </span>
                         )}
                       </h2>
-                      <p className="mt-0.5 truncate text-[11px] font-medium tracking-wide text-slate-500 uppercase sepia:text-[#6b5a48] dark:text-slate-400">
+                      <p className="mt-0.5 whitespace-nowrap text-[10.5px] font-medium tracking-wide text-slate-500 uppercase sm:text-[11px] sepia:text-[#6b5a48] dark:text-slate-400">
                         {surah.tempatTurun} | {surah.jumlahAyat} AYAT
                       </p>
                     </div>
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
                     <span
                       lang="ar"
                       dir="rtl"
-                      className="font-arabic mr-1 text-2xl leading-none text-teal-700 dark:text-teal-400"
+                      className="font-arabic mr-0.5 text-xl leading-none text-teal-700 sm:mr-1 sm:text-2xl dark:text-teal-400"
                     >
                       {surah.nama}
                     </span>
@@ -456,14 +462,33 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
 
                     <button
                       type="button"
-                      onClick={() => handleDownload(surah)}
-                      disabled={downloadingNomor === surah.nomor}
-                      aria-label={`Unduh audio ${surah.namaLatin}`}
-                      title={`Unduh audio ${surah.namaLatin}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-200/80 text-slate-500 transition hover:border-teal-500/40 hover:text-teal-700 disabled:opacity-40 sepia:border-[#d8cbb0] sepia:text-[#6b5a48] dark:border-white/[0.08] dark:text-slate-400 dark:hover:border-teal-400/40 dark:hover:text-teal-400"
+                      onClick={() => setDownloadModalSurah(surah)}
+                      aria-label={`Unduh offline ${surah.namaLatin}`}
+                      title={
+                        isOfflineSaved
+                          ? "Tersimpan offline (ketuk untuk kelola)"
+                          : `Unduh ${surah.namaLatin} untuk offline`
+                      }
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                        savedAudioSurahs.has(surah.nomor)
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          : isOfflineSaved
+                          ? "border-teal-500/40 text-teal-600 dark:text-teal-400"
+                          : "border-stone-200/80 text-slate-500 hover:border-teal-500/40 hover:text-teal-700 sepia:border-[#d8cbb0] sepia:text-[#6b5a48] dark:border-white/[0.08] dark:text-slate-400 dark:hover:border-teal-400/40 dark:hover:text-teal-400"
+                      }`}
                     >
-                      {downloadingNomor === surah.nomor ? (
-                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                      {savedAudioSurahs.has(surah.nomor) ? (
+                        <svg
+                          className="h-3.5 w-3.5"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
                       ) : (
                         <svg
                           className="h-3.5 w-3.5"
@@ -481,7 +506,8 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
                     </button>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -633,6 +659,15 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
       <MobileBottomNav
         active={activeTab === "bookmark" ? "bookmark" : "quran"}
       />
+
+      {downloadModalSurah && (
+        <SurahOfflineDownloadModal
+          surah={downloadModalSurah}
+          defaultQori={qari}
+          onClose={() => setDownloadModalSurah(null)}
+          onDownloaded={() => void refreshOfflineBadges()}
+        />
+      )}
     </div>
   );
 }

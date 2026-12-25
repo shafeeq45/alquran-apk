@@ -1,9 +1,11 @@
 export interface DownloadAudioResult {
   ok: boolean;
   filename: string;
-  fallbackOpened: boolean;
 }
 
+/**
+ * Helper unduhan file MP3 murni tanpa pernah membuka tab browser (window.open dihapus).
+ */
 export async function downloadSurahAudio(
   url: string,
   surahNumber: number,
@@ -24,9 +26,8 @@ export async function downloadSurahAudio(
     a.click();
     a.remove();
     URL.revokeObjectURL(blobUrl);
-    return { ok: true, filename, fallbackOpened: false };
+    return { ok: true, filename };
   } catch {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return { ok: false, filename, fallbackOpened: true };
+    return { ok: false, filename };
   }
 }

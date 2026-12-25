@@ -6,7 +6,12 @@ import {
   idbSet,
   requestPersistentStorage,
 } from "./offlineDb";
-import { getFullSurahAudioUrl, getQariMeta, QARI_LIST, type QariKey } from "./quran";
+import {
+  getOfflineAudioDownloadUrl,
+  getQariMeta,
+  QARI_LIST,
+  type QariKey,
+} from "./quran";
 import { getOfficialSurahName } from "./surahNames";
 
 export interface OfflineAudioMeta {
@@ -68,6 +73,28 @@ export async function findOfflineAlternativesForSurah(
   );
 }
 
+export async function estimateAudioSizeBytes(
+  qoriId: QariKey,
+  surahNumber: number,
+  jumlahAyat = 20
+): Promise<{ bytes: number; exact: boolean }> {
+  const url = getOfflineAudioDownloadUrl(qoriId, surahNumber);
+  if (url) {
+    try {
+      const res = await fetch(url, { method: "HEAD" });
+      if (res.ok) {
+        const len = Number(res.headers.get("content-length") || 0);
+        if (Number.isFinite(len) && len > 0) {
+          return { bytes: len, exact: true };
+        }
+      }
+    } catch {
+      // Fallback ke estimasi berdasarkan jumlah ayat
+    }
+  }
+  return { bytes: Math.max(180_000, jumlahAyat * 55_000), exact: false };
+}
+
 export async function downloadAndSaveOfflineAudio(
   qoriId: QariKey,
   surahNumber: number,
@@ -75,15 +102,9 @@ export async function downloadAndSaveOfflineAudio(
   signal?: AbortSignal
 ): Promise<OfflineAudioMeta> {
   const meta = getQariMeta(qoriId);
-  if (!meta.supportsOfflineDownload) {
-    throw new Error(
-      `${meta.name} belum mendukung simpan offline di browser (CORS). Pilih qori' mp3quran seperti Maher Al-Muaiqly atau Sa'ad Al-Ghamdi.`
-    );
-  }
-
-  const url = getFullSurahAudioUrl(qoriId, surahNumber);
-  if (!url) {
-    throw new Error("URL audio tidak tersedia.");
+  const url = getOfflineAudioDownloadUrl(qoriId, surahNumber);
+  if (!meta.supportsOfflineDownload || !url) {
+    throw new Error(`${meta.name} saat ini hanya mendukung streaming online.`);
   }
 
   await requestPersistentStorage();
