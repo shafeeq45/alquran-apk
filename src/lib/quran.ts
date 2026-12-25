@@ -171,11 +171,16 @@ export function getOfflineAudioDownloadUrl(
 }
 
 /**
- * Membersihkan simbol khusus Arabic Extended-A (seperti U+08D6 tanda ruku' Kemenag)
- * yang tidak memiliki glyph pada font Scheherazade New / Amiri sehingga tampil kotak (□).
+ * Membersihkan simbol khusus Arabic Extended-A (U+08D3–U+08E1, tanda ruku' Kemenag)
+ * & tanda titik akhir U+06D4 yang tampil kotak (□) di Scheherazade New/Amiri,
+ * serta memberi spasi aman setelah tanda waqaf (U+06D6–U+06DC) yang menempel langsung
+ * ke huruf berikutnya (mis. `الۤرٰ ۗتِلْكَ` di QS. Al-Hijr: 1) agar tidak overlap.
  */
 export function sanitizeArabicText(text: string): string {
-  return text.replace(/[\u08D3-\u08E1]/g, "").replace(/\s+$/, "");
+  return text
+    .replace(/[\u08D3-\u08E1\u06D4]/g, "")
+    .replace(/([\u06D6-\u06DC])(?=[\u0621-\u064A])/g, "$1 ")
+    .replace(/\s+$/, "");
 }
 
 export interface ResolvedAyatAudio {
@@ -235,6 +240,7 @@ export interface SurahSummary {
   arti: string;
   deskripsi: string;
   audioFull: Record<string, string>;
+  startPage?: number;
 }
 
 export interface Ayat {
@@ -266,7 +272,50 @@ interface ApiResponse<T> {
 
 const BASE_URL = "https://equran.id/api/v2";
 
+let clientSurahsMetaPromise: Promise<SurahSummary[] | null> | null = null;
+let clientSurahsFullPromise: Promise<Record<string, SurahDetail> | null> | null =
+  null;
+
+function loadClientSurahsMeta(): Promise<SurahSummary[] | null> {
+  if (!clientSurahsMetaPromise) {
+    clientSurahsMetaPromise = fetch("/data/surahs-meta.json")
+      .then((r) => (r.ok ? (r.json() as Promise<SurahSummary[]>) : null))
+      .catch(() => null);
+  }
+  return clientSurahsMetaPromise;
+}
+
+function loadClientSurahsFull(): Promise<Record<string, SurahDetail> | null> {
+  if (!clientSurahsFullPromise) {
+    clientSurahsFullPromise = fetch("/data/surahs-full.json")
+      .then((r) =>
+        r.ok ? (r.json() as Promise<Record<string, SurahDetail>>) : null
+      )
+      .catch(() => null);
+  }
+  return clientSurahsFullPromise;
+}
+
 export async function getAllSurahs(): Promise<SurahSummary[]> {
+  if (typeof window === "undefined") {
+    try {
+      const [{ readFile }, { join }] = await Promise.all([
+        import("node:fs/promises"),
+        import("node:path"),
+      ]);
+      const raw = await readFile(
+        join(process.cwd(), "public", "data", "surahs-meta.json"),
+        "utf8"
+      );
+      return JSON.parse(raw) as SurahSummary[];
+    } catch {
+      // Fallback ke API jika file belum ada
+    }
+  } else {
+    const local = await loadClientSurahsMeta();
+    if (local && local.length === 114) return local;
+  }
+
   const res = await fetch(`${BASE_URL}/surat`, {
     next: { revalidate: 86400 },
   });
@@ -278,7 +327,26 @@ export async function getAllSurahs(): Promise<SurahSummary[]> {
 }
 
 export async function getSurahDetail(nomor: number): Promise<SurahDetail> {
-  if (typeof window !== "undefined") {
+  if (typeof window === "undefined") {
+    try {
+      const [{ readFile }, { join }] = await Promise.all([
+        import("node:fs/promises"),
+        import("node:path"),
+      ]);
+      const raw = await readFile(
+        join(process.cwd(), "public", "data", "surahs-full.json"),
+        "utf8"
+      );
+      const map = JSON.parse(raw) as Record<string, SurahDetail>;
+      if (map[String(nomor)]) return map[String(nomor)];
+    } catch {
+      // Fallback ke API
+    }
+  } else {
+    const localMap = await loadClientSurahsFull();
+    if (localMap && localMap[String(nomor)]) {
+      return localMap[String(nomor)];
+    }
     const { idbGet, idbSet } = await import("./offlineDb");
     const cached = await idbGet<SurahDetail>("surahs", nomor);
     if (cached && cached.nomor === nomor && Array.isArray(cached.ayat)) {

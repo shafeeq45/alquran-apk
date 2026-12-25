@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -18,9 +18,10 @@ import {
   estimateAudioSizeBytes,
   findOfflineAlternativesForSurah,
   getOfflineAudio,
+  listOfflineAudioMeta,
   type OfflineAudioMeta,
 } from "@/lib/offlineAudio";
-import { fetchSurahTajweedMap } from "@/lib/mushaf";
+import { fetchSurahTajweedMap, resolveAyahPage } from "@/lib/mushaf";
 import {
   getFullSurahAudioUrl,
   getQariMeta,
@@ -157,9 +158,77 @@ function AyatOrnamentMarker({ number }: { number: number }) {
 export default function SurahDetailClient({
   surah: initialSurah,
 }: SurahDetailClientProps) {
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [surah, setSurah] = useState<SurahDetail>(initialSurah);
+  const [offlineQoriSet, setOfflineQoriSet] = useState<Set<QariKey>>(
+    () => new Set()
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    listOfflineAudioMeta().then((list) => {
+      if (cancelled) return;
+      setOfflineQoriSet(
+        new Set(
+          list
+            .filter((item) => item.surahNumber === surah.nomor)
+            .map((item) => item.qoriId)
+        )
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [surah.nomor]);
+
+  const qariPickerGroups = useMemo<CustomPickerGroup[]>(
+    () => [
+      {
+        label: "Per Surat & Per Ayat",
+        accent: "emerald",
+        options: QARI_LIST.filter((q) => q.hasPerAyat).map((q) => ({
+          id: q.id,
+          label: q.name,
+          offlineStatus: offlineQoriSet.has(q.id)
+            ? "offline"
+            : q.supportsOfflineDownload
+            ? "downloadable"
+            : "online",
+        })),
+      },
+      {
+        label: "Surat Penuh Saja",
+        accent: "amber",
+        options: QARI_LIST.filter((q) => !q.hasPerAyat).map((q) => ({
+          id: q.id,
+          label: q.name,
+          badge: "Full",
+          offlineStatus: offlineQoriSet.has(q.id)
+            ? "offline"
+            : q.supportsOfflineDownload
+            ? "downloadable"
+            : "online",
+        })),
+      },
+    ],
+    [offlineQoriSet]
+  );
+
+  const handleSwitchTo15Lines = async () => {
+    saveReadingView("mushaf");
+    if (surah.startPage) {
+      router.push(`/halaman/${surah.startPage}?s=${surah.nomor}&a=1`);
+      return;
+    }
+    try {
+      const p = await resolveAyahPage(surah.nomor, 1);
+      router.push(`/halaman/${p}?s=${surah.nomor}&a=1`);
+    } catch {
+      router.push("/halaman/1");
+    }
+  };
 
   // Sinkronisasi offline shell: jika SW menyajikan shell /surat/1 saat membuka /surat/5,
   // baca nomor surat dari URL browser aktif lalu muat surat sebenarnya dari IndexedDB.
@@ -504,6 +573,11 @@ export default function SurahDetailClient({
     if (isSavedOffline) {
       await deleteOfflineAudio(qari, surah.nomor);
       setIsSavedOffline(false);
+      setOfflineQoriSet((prev) => {
+        const next = new Set(prev);
+        next.delete(qari);
+        return next;
+      });
       setPlayingOffline(false);
       setDownloadNote("Audio offline surat ini dihapus.");
       window.setTimeout(() => setDownloadNote(null), 2800);
@@ -528,6 +602,7 @@ export default function SurahDetailClient({
         }
       });
       setIsSavedOffline(true);
+      setOfflineQoriSet((prev) => new Set(prev).add(qari));
       setOfflineAlt(null);
       setDownloadNote("Tersimpan Offline — siap diputar tanpa internet!");
       window.setTimeout(() => setDownloadNote(null), 3500);
@@ -779,6 +854,16 @@ export default function SurahDetailClient({
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
+              onClick={handleSwitchTo15Lines}
+              aria-label="Pindah ke Mode Mushaf 15 Baris"
+              title="Mushaf 15 Baris"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-stone-200/90 px-2.5 text-[11px] font-semibold text-teal-700 transition hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:text-[#7c371d] dark:border-white/[0.08] dark:text-teal-300"
+            >
+              <span>15 Baris</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowJumpModal(true)}
               aria-label="Lompat ke ayat"
               title="Lompat ke ayat"
@@ -884,98 +969,11 @@ export default function SurahDetailClient({
           )}
         </section>
 
-        {/* Tampilan Baca: Mode Mushaf (default) vs Mode Daftar */}
-        {readingView === "mushaf" ? (
-          <section
-            aria-label="Halaman Mushaf"
-            className="rounded-2xl border border-stone-200/80 bg-white px-4 py-6 sm:px-8 sm:py-8 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]"
-          >
-            <p
-              lang="ar"
-              dir="rtl"
-              style={{
-                fontSize: `${arabicSize}px`,
-                lineHeight: getArabicLineHeight(arabicSize),
-              }}
-              className="font-arabic text-justify text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]"
-            >
-              {surah.ayat.map((ayat) => {
-                const isSelected = selectedMushafAyat === ayat.nomorAyat;
-                const isPlaying = playingAyat === ayat.nomorAyat;
-                const isHighlighted = highlightedAyat === ayat.nomorAyat;
-                const hasBookmark = bookmarkLabels.some(
-                  (l) =>
-                    l.position?.nomor === surah.nomor &&
-                    l.position?.ayat === ayat.nomorAyat
-                );
-
-                return (
-                  <span
-                    key={ayat.nomorAyat}
-                    id={`ayat-${ayat.nomorAyat}`}
-                    onClick={() =>
-                      setSelectedMushafAyat(
-                        isSelected ? null : ayat.nomorAyat
-                      )
-                    }
-                    className={`cursor-pointer rounded-lg px-0.5 transition ${
-                      isHighlighted || isPlaying || isSelected
-                        ? "bg-teal-500/15 text-teal-900 dark:bg-teal-400/20 dark:text-teal-200"
-                        : hasBookmark
-                        ? "underline decoration-amber-500/50 decoration-dotted underline-offset-8"
-                        : "hover:bg-stone-100/70 sepia:hover:bg-[#ebe0c5]/60 dark:hover:bg-white/[0.04]"
-                    }`}
-                  >
-                    {(() => {
-                      if (showTajweed && tajweedMap && tajweedMap[ayat.nomorAyat]) {
-                        return (
-                          <>
-                            {parseTajweedMarkup(tajweedMap[ayat.nomorAyat]).map(
-                              (seg, i) =>
-                                seg.colorClass ? (
-                                  <span key={i} className={`inline ${seg.colorClass}`}>
-                                    {seg.text}
-                                  </span>
-                                ) : (
-                                  <span key={i} className="inline">
-                                    {seg.text}
-                                  </span>
-                                )
-                            )}
-                            <AyatOrnamentMarker number={ayat.nomorAyat} />
-                          </>
-                        );
-                      }
-                      const clean = sanitizeArabicText(ayat.teksArab);
-                      const lastSpace = clean.lastIndexOf(" ");
-                      if (lastSpace === -1) {
-                        return (
-                          <span className="whitespace-nowrap">
-                            {clean}
-                            <AyatOrnamentMarker number={ayat.nomorAyat} />
-                          </span>
-                        );
-                      }
-                      return (
-                        <>
-                          {clean.slice(0, lastSpace + 1)}
-                          <span className="whitespace-nowrap">
-                            {clean.slice(lastSpace + 1)}
-                            <AyatOrnamentMarker number={ayat.nomorAyat} />
-                          </span>
-                        </>
-                      );
-                    })()}
-                  </span>
-                );
-              })}
-            </p>
-          </section>
-        ) : (
-          <section
-            aria-label="Daftar Ayat"
-            className="divide-y divide-stone-200/80 sepia:divide-[#d8cbb0]/80 dark:divide-white/[0.08]"
-          >
+        {/* Tampilan Seragam: Mode Daftar (Baris Vertikal per Ayat) */}
+        <section
+          aria-label="Daftar Ayat"
+          className="divide-y divide-stone-200/80 sepia:divide-[#d8cbb0]/80 dark:divide-white/[0.08]"
+        >
             {surah.ayat.map((ayat) => {
               const isPlaying = playingAyat === ayat.nomorAyat;
               const isHighlighted = highlightedAyat === ayat.nomorAyat;
@@ -1287,8 +1285,7 @@ export default function SurahDetailClient({
                 </article>
               );
             })}
-          </section>
-        )}
+        </section>
 
         {/* Navigasi Surat Sebelumnya / Selanjutnya */}
         <nav
@@ -1423,25 +1420,23 @@ export default function SurahDetailClient({
                 Mode Tampilan
               </p>
               <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { id: "mushaf", label: "Mode Mushaf" },
-                    { id: "list", label: "Mode Daftar" },
-                  ] as const
-                ).map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => saveReadingView(v.id)}
-                    className={`rounded-xl border py-2 text-xs font-semibold transition ${
-                      readingView === v.id
-                        ? "border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300"
-                        : "border-stone-200 text-slate-600 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
-                    }`}
-                  >
-                    {v.label}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsSheet(false);
+                    void handleSwitchTo15Lines();
+                  }}
+                  className="rounded-xl border border-stone-200 py-2 text-xs font-semibold text-slate-600 transition hover:border-teal-500/40 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
+                >
+                  Mushaf 15 Baris
+                </button>
+                <button
+                  type="button"
+                  onClick={() => saveReadingView("list")}
+                  className="rounded-xl border border-teal-500 bg-teal-500/10 py-2 text-xs font-semibold text-teal-700 transition dark:text-teal-300"
+                >
+                  Baris Vertikal
+                </button>
               </div>
             </div>
 
@@ -1799,7 +1794,7 @@ export default function SurahDetailClient({
               <CustomPicker
                 value={qari}
                 onChange={(id) => void handleQariChange(id as QariKey)}
-                groups={QARI_PICKER_GROUPS}
+                groups={qariPickerGroups}
                 ariaLabel="Pilih Qari"
                 title="Pilih Qari"
                 align="left"

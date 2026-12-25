@@ -196,13 +196,13 @@ export default function SettingsPageClient() {
 
           <div>
             <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Mode Tampilan (Mode Surat)
+              Mode Baca Default
             </p>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  { id: "mushaf", label: "Mode Mushaf" },
-                  { id: "list", label: "Mode Daftar" },
+                  { id: "mushaf", label: "Mushaf 15 Baris" },
+                  { id: "list", label: "Baris Vertikal" },
                 ] as const
               ).map((v) => (
                 <button

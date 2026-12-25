@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -31,6 +31,7 @@ import {
   getStoredTheme,
   saveLastMushafPage,
   saveMushafLayout,
+  saveReadingView,
   saveShowTajweed,
   saveSwipeDirection,
   saveTheme,
@@ -117,6 +118,7 @@ function AyatOrnamentMarker({ number }: { number: number }) {
 export default function MushafPageClient({
   page: initialPage,
 }: MushafPageClientProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [page, setPage] = useState(initialPage);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
@@ -601,9 +603,13 @@ export default function MushafPageClient({
 
           <div className="flex items-center gap-1.5">
             {ready && (
-              <Link
-                href={`/surat/${activeSurahNum}`}
-                aria-label="Audio & Arti Surat"
+              <button
+                type="button"
+                onClick={() => {
+                  saveReadingView("list");
+                  router.push(`/surat/${activeSurahNum}`);
+                }}
+                aria-label="Mode Daftar & Audio Surat"
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border border-stone-200/90 px-2.5 text-[11px] font-medium text-slate-600 transition hover:border-teal-500/40 hover:text-teal-700 sepia:border-[#d8cbb0] sepia:text-[#4a3e31] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-teal-400/40 dark:hover:text-teal-300"
               >
                 <svg
@@ -616,8 +622,8 @@ export default function MushafPageClient({
                   <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
                   <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
                 </svg>
-                <span>Audio Surat</span>
-              </Link>
+                <span>Daftar &amp; Audio</span>
+              </button>
             )}
 
             <button
@@ -1081,12 +1087,12 @@ export default function MushafPageClient({
         </div>
       )}
 
-      {/* Modal Unduh Halaman Ini */}
+      {/* Modal Unduh Tafsir / Audio untuk Surat di Halaman Ini */}
       {showPageDownloadModal && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Unduh Halaman ${page}`}
+          aria-label={`Unduh Offline ${activeSurahName}`}
           onClick={() => {
             if (!dlBusy) setShowPageDownloadModal(false);
           }}
@@ -1097,11 +1103,12 @@ export default function MushafPageClient({
             className="w-full max-w-sm space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] dark:border-white/[0.08] dark:bg-[#181b1e]"
           >
             <h3 className="text-sm font-bold">
-              Simpan Halaman {page} untuk Offline
+              Unduh Offline &mdash; {activeSurahName}
             </h3>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Menyimpan teks Mushaf + tata letak <strong>15 Baris Asli</strong>{" "}
-              halaman {page} ({activeSurahName}) ke dalam aplikasi (±14 KB).
+              Teks Al-Qur&apos;an (15 Baris) sudah otomatis siap offline. Anda
+              dapat menyimpan Tafsir surat ini atau membuka Mode Daftar untuk
+              mengunduh Audio Murottal.
             </p>
             <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3 py-2 text-xs sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.08] dark:bg-[#111315]">
               <span className="flex items-center gap-2">
@@ -1112,7 +1119,7 @@ export default function MushafPageClient({
                   onChange={(e) => setDlIncludeTafsir(e.target.checked)}
                   className="h-4 w-4 accent-teal-600"
                 />
-                <span>Sertakan Tafsir {activeSurahName}</span>
+                <span>Tafsir Kemenag ({activeSurahName})</span>
               </span>
               <span className="text-[11px] text-slate-500">±35 KB</span>
             </label>
@@ -1132,11 +1139,11 @@ export default function MushafPageClient({
               </button>
               <button
                 type="button"
-                disabled={dlBusy}
+                disabled={dlBusy || !dlIncludeTafsir}
                 onClick={handleDownloadCurrentPage}
                 className="rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
               >
-                {dlBusy ? "Menyimpan..." : "Unduh Sekarang"}
+                {dlBusy ? "Menyimpan..." : "Unduh Tafsir"}
               </button>
             </div>
           </div>
@@ -1161,6 +1168,32 @@ export default function MushafPageClient({
               >
                 Tutup
               </button>
+            </div>
+
+            <div className="mb-1">
+              <p className="mb-1.5 text-xs font-semibold text-slate-700 sepia:text-[#2b241c] dark:text-slate-300">
+                Mode Baca
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveReadingView("mushaf")}
+                  className="rounded-xl border border-teal-500 bg-teal-500/10 py-2 text-xs font-semibold text-teal-700 dark:text-teal-300"
+                >
+                  Mushaf 15 Baris
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveReadingView("list");
+                    setShowSettings(false);
+                    router.push(`/surat/${activeSurahNum}`);
+                  }}
+                  className="rounded-xl border border-stone-200 py-2 text-xs font-semibold text-slate-600 sepia:border-[#d8cbb0] dark:border-white/[0.08] dark:text-slate-300"
+                >
+                  Baris Vertikal
+                </button>
+              </div>
             </div>
 
             {/* Tata Letak: 15 Baris Asli vs Teks Bebas */}

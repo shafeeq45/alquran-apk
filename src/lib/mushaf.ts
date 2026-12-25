@@ -64,6 +64,20 @@ export function getEstimatedJuzByPage(page: number): number {
 }
 
 const memoryCache = new Map<number, MushafPageData>();
+let bundled604Promise: Promise<Record<string, MushafPageData> | null> | null =
+  null;
+
+function loadBundledMushaf604(): Promise<Record<string, MushafPageData> | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  if (!bundled604Promise) {
+    bundled604Promise = fetch("/data/mushaf-604.json")
+      .then((r) =>
+        r.ok ? (r.json() as Promise<Record<string, MushafPageData>>) : null
+      )
+      .catch(() => null);
+  }
+  return bundled604Promise;
+}
 const STORAGE_PREFIX = "bilalquran_mushaf_p_";
 const BISMILLAH_PREFIX = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ";
 
@@ -103,6 +117,14 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
   const clamped = Math.max(1, Math.min(604, Math.round(page)));
   const cached = getCachedMushafPage(clamped);
   if (cached) return cached;
+
+  // Sumber utama: paket statis lokal public/data/mushaf-604.json (instan & offline)
+  const bundle = await loadBundledMushaf604();
+  const fromBundle = bundle?.[String(clamped)];
+  if (fromBundle && Array.isArray(fromBundle.ayahs)) {
+    memoryCache.set(clamped, fromBundle);
+    return fromBundle;
+  }
 
   const idbCached = await idbGet<MushafPageData>("mushafPages", clamped);
   if (idbCached && idbCached.page === clamped && Array.isArray(idbCached.ayahs)) {

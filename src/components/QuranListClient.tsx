@@ -16,9 +16,11 @@ import {
   getRawBookmarkLabels,
   getRawLastRead,
   getStoredQari,
+  getStoredReadingView,
   parseBookmarkLabels,
   subscribeStorage,
   type BookmarkColor,
+  type ReadingViewMode,
 } from "@/lib/storage";
 import MobileBottomNav from "./MobileBottomNav";
 import SurahOfflineDownloadModal from "./SurahOfflineDownloadModal";
@@ -118,6 +120,11 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
     getStoredQari,
     () => "05"
   );
+  const readingView = useSyncExternalStore<ReadingViewMode>(
+    subscribeStorage,
+    getStoredReadingView,
+    () => "mushaf"
+  );
   const rawLabels = useSyncExternalStore(
     subscribeStorage,
     getRawBookmarkLabels,
@@ -197,7 +204,20 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
     }
   };
 
-  // Buka surat/juz langsung di halaman Mushaf awalnya (indeks resmi 604 halaman)
+  // Buka surat sesuai preferensi 2 mode seragam (Mushaf 15 Baris vs Mode Daftar)
+  const handleOpenSurah = async (surah: SurahSummary) => {
+    if (readingView === "list") {
+      router.push(`/surat/${surah.nomor}`);
+      return;
+    }
+    if (surah.startPage) {
+      router.push(`/halaman/${surah.startPage}?s=${surah.nomor}&a=1`);
+      return;
+    }
+    await handleOpenMushaf(surah.nomor, 1);
+  };
+
+  // Buka juz langsung di halaman Mushaf awalnya (indeks resmi 604 halaman)
   const handleOpenMushaf = async (surahNumber: number, ayat: number) => {
     const key = `${surahNumber}:${ayat}`;
     if (openingKey) return;
@@ -411,7 +431,7 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
                 >
                   <button
                     type="button"
-                    onClick={() => handleOpenMushaf(surah.nomor, 1)}
+                    onClick={() => handleOpenSurah(surah)}
                     disabled={openingKey !== null}
                     className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:opacity-60 sm:gap-3.5"
                   >

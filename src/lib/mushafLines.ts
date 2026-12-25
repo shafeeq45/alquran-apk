@@ -95,6 +95,20 @@ function unpackCompact(raw: CompactMushaf15Record | Mushaf15PageData): Mushaf15P
 
 const memoryCache = new Map<number, Mushaf15PageData>();
 const STORAGE_PREFIX = "bilalquran_m15_v2_p_";
+let bundled15Promise: Promise<Record<string, CompactMushaf15Record> | null> | null =
+  null;
+
+function loadBundledMushaf15(): Promise<Record<string, CompactMushaf15Record> | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  if (!bundled15Promise) {
+    bundled15Promise = fetch("/data/mushaf-15-lines.json")
+      .then((r) =>
+        r.ok ? (r.json() as Promise<Record<string, CompactMushaf15Record>>) : null
+      )
+      .catch(() => null);
+  }
+  return bundled15Promise;
+}
 
 export function getCachedMushaf15Page(page: number): Mushaf15PageData | null {
   const mem = memoryCache.get(page);
@@ -126,6 +140,17 @@ export async function fetchMushaf15Page(
   const clamped = Math.max(1, Math.min(604, Math.round(page)));
   const cached = getCachedMushaf15Page(clamped);
   if (cached) return cached;
+
+  // Sumber utama: paket statis lokal public/data/mushaf-15-lines.json (instan & 100% offline)
+  const bundle = await loadBundledMushaf15();
+  const fromBundle = bundle?.[String(clamped)];
+  if (fromBundle) {
+    const unpacked = unpackCompact(fromBundle);
+    if (unpacked && unpacked.page === clamped) {
+      memoryCache.set(clamped, unpacked);
+      return unpacked;
+    }
+  }
 
   const idbRaw = await idbGet<CompactMushaf15Record | Mushaf15PageData>(
     "mushaf15Pages",

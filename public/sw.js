@@ -1,4 +1,6 @@
-const CACHE_NAME = "bilalquran-shell-v3";
+const CACHE_NAME = "bilalquran-shell-v4";
+const DATA_CACHE_NAME = "bilalquran-data-v1";
+
 const CORE_ASSETS = [
   "/",
   "/quran",
@@ -12,6 +14,13 @@ const CORE_ASSETS = [
   "/icons/logo.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+];
+
+const QURAN_DATA_ASSETS = [
+  "/data/surahs-meta.json",
+  "/data/mushaf-604.json",
+  "/data/mushaf-15-lines.json",
+  "/data/surahs-full.json",
 ];
 
 self.addEventListener("install", (event) => {
@@ -34,11 +43,21 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== CACHE_NAME)
+            .filter((k) => k !== CACHE_NAME && k !== DATA_CACHE_NAME)
             .map((k) => caches.delete(k))
         )
       )
       .then(() => self.clients.claim())
+      .then(() => {
+        // Background precache paket teks Al-Qur'an tanpa memblokir render awal "/"
+        caches.open(DATA_CACHE_NAME).then((cache) => {
+          QURAN_DATA_ASSETS.forEach((url) => {
+            cache.match(url).then((exists) => {
+              if (!exists) cache.add(url).catch(() => {});
+            });
+          });
+        });
+      })
   );
 });
 
@@ -49,8 +68,6 @@ async function matchDynamicShell(request, url) {
   const cachedPath = await caches.match(url.pathname);
   if (cachedPath) return cachedPath;
 
-  // Fallback shell generik: client component membaca nomor aktif dari pathname URL
-  // lalu memuat data yang tepat dari IndexedDB agar tidak pernah menampilkan surat/halaman salah.
   if (url.pathname.startsWith("/halaman/")) {
     const shell = await caches.match("/halaman/1");
     if (shell) return shell;
@@ -71,12 +88,27 @@ self.addEventListener("fetch", (event) => {
     url.hostname.includes("fonts.googleapis.com") ||
     url.hostname.includes("fonts.gstatic.com");
 
-  // Jangan intercept API eksternal atau streaming audio MP3
   if (url.origin !== self.location.origin && !isGoogleFont) {
     return;
   }
 
-  // Navigasi HTML: network-first, simpan per URL tepat (jangan timpa /surat/1 dengan surat lain)
+  // Paket statis teks Al-Qur'an (/data/*.json): cache-first (instan & 100% offline)
+  if (url.pathname.startsWith("/data/")) {
+    event.respondWith(
+      caches.open(DATA_CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((response) => {
+            if (response.ok) cache.put(request, response.clone());
+            return response;
+          });
+        })
+      )
+    );
+    return;
+  }
+
+  // Navigasi HTML: network-first, fallback shell dinamis
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)

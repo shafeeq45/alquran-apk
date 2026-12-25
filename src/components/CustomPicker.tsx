@@ -8,6 +8,8 @@ export interface CustomPickerOption {
   id: string;
   label: string;
   badge?: string;
+  offlineStatus?: "offline" | "downloadable" | "online";
+  offlineMeta?: string;
 }
 
 export interface CustomPickerGroup {
@@ -125,13 +127,19 @@ export default function CustomPicker({
                   role="option"
                   aria-selected={isSelected}
                   onClick={() => handleSelect(opt.id)}
-                  className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium transition ${
+                  className={`flex w-full items-center justify-between gap-2 border-l-2 px-3 py-2 text-left text-xs font-medium transition ${
                     isSelected
-                      ? ACTIVE_ITEM_STYLES[group.accent]
-                      : "text-slate-700 hover:bg-stone-100 sepia:text-[#2b241c] sepia:hover:bg-[#ebe0c5]/60 dark:text-slate-200 dark:hover:bg-white/[0.06]"
+                      ? `border-teal-500 ${ACTIVE_ITEM_STYLES[group.accent]}`
+                      : "border-transparent text-slate-700 hover:bg-stone-100 sepia:text-[#2b241c] sepia:hover:bg-[#ebe0c5]/60 dark:text-slate-200 dark:hover:bg-white/[0.06]"
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2">
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500"
+                      />
+                    )}
                     <span className="truncate">{opt.label}</span>
                     {opt.badge && (
                       <span
@@ -141,20 +149,56 @@ export default function CustomPicker({
                       </span>
                     )}
                   </span>
-                  {isSelected && (
-                    <svg
-                      className="h-3.5 w-3.5 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  )}
+
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {opt.offlineStatus === "offline" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                        Offline
+                      </span>
+                    )}
+                    {opt.offlineStatus === "downloadable" &&
+                      (opt.offlineMeta ? (
+                        <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          {opt.offlineMeta}
+                        </span>
+                      ) : (
+                        <svg
+                          className="h-3.5 w-3.5 text-slate-400/70 dark:text-slate-500"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-label="Siap diunduh offline"
+                        >
+                          <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                          <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                        </svg>
+                      ))}
+                    {opt.offlineStatus === "online" && (
+                      <span className="rounded-full bg-stone-200/80 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                        Online
+                      </span>
+                    )}
+                    {isSelected && !opt.offlineStatus && (
+                      <svg
+                        className="h-3.5 w-3.5 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
+                  </span>
                 </button>
               );
             })}
