@@ -33,8 +33,24 @@ html.sepia body {
   font-family: var(--font-arabic);
 }
 
+.font-amiri {
+  font-family: var(--font-amiri), var(--font-arabic), Georgia, serif;
+}
+
 .font-display {
   font-family: var(--font-messiri), Georgia, "Times New Roman", serif;
+}
+
+.ayat-glow-text {
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.8), 0 0 2px rgba(255, 255, 255, 0.5);
+}
+
+html.dark .ayat-glow-text {
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.65), 0 0 1px rgba(232, 201, 122, 0.25);
+}
+
+html.sepia .ayat-glow-text {
+  text-shadow: 0 1px 12px rgba(244, 236, 216, 0.9), 0 0 2px rgba(244, 236, 216, 0.6);
 }
 
 /* Teks hero mengambang di atas langit: bayangan lembut menjaga kontras */
@@ -92,7 +108,7 @@ html.sepia .hero-scrim {
   animation: bilalFadeScaleIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Animasi langit lambat & ringan */
+/* Animasi langit & partikel atmosfer (GPU-friendly: transform & opacity) */
 @keyframes skyBreath {
   0%, 100% { opacity: 0.72; transform: scale(1); }
   50% { opacity: 1; transform: scale(1.04); }
@@ -104,9 +120,120 @@ html.sepia .hero-scrim {
   100% { transform: translateX(-4%); }
 }
 
+@keyframes cloudParallax {
+  0% { transform: translateX(-8%); }
+  50% { transform: translateX(8%); }
+  100% { transform: translateX(-8%); }
+}
+
+@keyframes godRaySway {
+  0%, 100% { opacity: 0.45; transform: rotate(-28deg) translateX(0); }
+  50% { opacity: 0.85; transform: rotate(-25deg) translateX(-14px); }
+}
+
 @keyframes starTwinkle {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 0.9; }
+  0%, 100% { opacity: 0.22; transform: scale(0.92); }
+  50% { opacity: 0.92; transform: scale(1.08); }
+}
+
+@keyframes shootingStar {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(-32deg) scaleX(0.3);
+  }
+  2% {
+    opacity: 0.65;
+    transform: translate3d(-18px, 11px, 0) rotate(-32deg) scaleX(1);
+  }
+  7% {
+    opacity: 0;
+    transform: translate3d(-190px, 118px, 0) rotate(-32deg) scaleX(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-190px, 118px, 0) rotate(-32deg) scaleX(0.3);
+  }
+}
+
+@keyframes moteRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.85);
+  }
+  20% {
+    opacity: var(--p-opacity, 0.3);
+  }
+  80% {
+    opacity: var(--p-opacity, 0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--p-drift, 14px), -54px, 0) scale(1.05);
+  }
+}
+
+@keyframes sunShimmer {
+  0%, 100% {
+    opacity: 0.06;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  50% {
+    opacity: var(--p-opacity, 0.2);
+    transform: translate3d(var(--p-drift, 10px), -10px, 0) scale(1.1);
+  }
+}
+
+@keyframes duskDrift {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, -6px, 0) scale(0.9);
+  }
+  20% {
+    opacity: var(--p-opacity, 0.32);
+  }
+  80% {
+    opacity: var(--p-opacity, 0.32);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(38px, 20px, 0) scale(1.05);
+  }
+}
+
+@keyframes birdFlight {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12vw, 0, 0) scale(0.85);
+  }
+  10% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.28;
+    transform: translate3d(52vw, -12px, 0) scale(0.95);
+  }
+  90% {
+    opacity: 0.32;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(114vw, -4px, 0) scale(0.85);
+  }
+}
+
+@keyframes fireflyFloat {
+  0%, 100% {
+    opacity: 0.1;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+  35% {
+    opacity: var(--p-opacity, 0.42);
+    transform: translate3d(var(--p-drift, 10px), -14px, 0) scale(1.12);
+  }
+  70% {
+    opacity: 0.18;
+    transform: translate3d(calc(var(--p-drift, 10px) * -0.6), -6px, 0) scale(0.95);
+  }
 }
 
 .anim-sky-breath {
@@ -121,26 +248,87 @@ html.sepia .hero-scrim {
   animation: skyDrift 34s ease-in-out infinite reverse;
 }
 
-.anim-star-1 {
-  animation: starTwinkle 4.2s ease-in-out infinite;
+.anim-cloud-1 {
+  animation: cloudParallax 30s ease-in-out infinite;
 }
 
-.anim-star-2 {
-  animation: starTwinkle 5.6s ease-in-out 1.4s infinite;
+.anim-cloud-2 {
+  animation: cloudParallax 44s ease-in-out -8s infinite reverse;
 }
 
-.anim-star-3 {
-  animation: starTwinkle 6.4s ease-in-out 2.3s infinite;
+.anim-cloud-3 {
+  animation: cloudParallax 56s ease-in-out -18s infinite;
+}
+
+.anim-god-ray {
+  animation: godRaySway 14s ease-in-out infinite;
+  transform-origin: top right;
+}
+
+.anim-star-twinkle {
+  animation-name: starTwinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.anim-shooting-star {
+  animation: shootingStar 15s ease-out 3s infinite;
+  transform-origin: right center;
+}
+
+.anim-mote-rise {
+  animation-name: moteRise;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.anim-sun-shimmer {
+  animation-name: sunShimmer;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.anim-dusk-drift {
+  animation-name: duskDrift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.anim-bird-flight {
+  animation-name: birdFlight;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.anim-firefly {
+  animation-name: fireflyFloat;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .anim-sky-breath,
   .anim-sky-drift,
   .anim-sky-drift-slow,
-  .anim-star-1,
-  .anim-star-2,
-  .anim-star-3 {
+  .anim-cloud-1,
+  .anim-cloud-2,
+  .anim-cloud-3,
+  .anim-god-ray,
+  .anim-star-twinkle,
+  .anim-shooting-star,
+  .anim-mote-rise,
+  .anim-sun-shimmer,
+  .anim-dusk-drift,
+  .anim-bird-flight,
+  .anim-firefly {
     animation: none;
+  }
+
+  .anim-shooting-star,
+  .anim-bird-flight {
+    opacity: 0;
   }
 }
 

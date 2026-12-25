@@ -13,7 +13,14 @@ import {
 import { ALARM_TRIGGER_EVENT } from "@/lib/alarm";
 import { downloadSurahAudio } from "@/lib/audioDownload";
 import { getJuzForSurahAndAyat } from "@/lib/juz";
-import { QARI_LIST, type QariKey, type SurahDetail } from "@/lib/quran";
+import {
+  getFullSurahAudioUrl,
+  getQariMeta,
+  QARI_LIST,
+  resolveAyatAudio,
+  type QariKey,
+  type SurahDetail,
+} from "@/lib/quran";
 import {
   BOOKMARK_COLOR_STYLES,
   clearBookmarkForLabel,
@@ -22,6 +29,7 @@ import {
   getRawBookmarkLabels,
   getRawLastRead,
   getStoredArabicSize,
+  getStoredPreferredAyatQari,
   getStoredQari,
   getStoredReadingView,
   getStoredShowLatin,
@@ -41,6 +49,8 @@ import {
   type ThemeMode,
 } from "@/lib/storage";
 import ArabicFontSizeControl from "./ArabicFontSizeControl";
+import CustomPicker, { type CustomPickerGroup } from "./CustomPicker";
+import TafsirInlineSheet from "./TafsirInlineSheet";
 import { applyThemeClass } from "./ThemeToggle";
 
 interface SurahDetailClientProps {
@@ -56,10 +66,38 @@ function getArabicLineHeight(px: number): number {
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(
+      2,
+      "0"
+    )}`;
+  }
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
+
+const QARI_PICKER_GROUPS: CustomPickerGroup[] = [
+  {
+    label: "Per Surat & Per Ayat",
+    accent: "emerald",
+    options: QARI_LIST.filter((q) => q.hasPerAyat).map((q) => ({
+      id: q.id,
+      label: q.name,
+    })),
+  },
+  {
+    label: "Surat Penuh Saja",
+    accent: "amber",
+    options: QARI_LIST.filter((q) => !q.hasPerAyat).map((q) => ({
+      id: q.id,
+      label: q.name,
+      badge: "Full",
+    })),
+  },
+];
 
 const ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
 function toArabicDigits(num: number): string {
@@ -114,6 +152,10 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   const [showJumpModal, setShowJumpModal] = useState(false);
   const [playerMinimized, setPlayerMinimized] = useState(false);
   const [copiedAyatNum, setCopiedAyatNum] = useState<number | null>(null);
+  const [tafsirAyat, setTafsirAyat] = useState<{
+    nomorAyat: number;
+    teksArab: string;
+  } | null>(null);
 
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
@@ -150,6 +192,18 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     getStoredQari,
     () => "05"
   );
+  const preferredAyatQari = useSyncExternalStore<QariKey>(
+    subscribeStorage,
+    getStoredPreferredAyatQari,
+    () => "05"
+  );
+  const [activeAyatQariName, setActiveAyatQariName] = useState<string | null>(
+    null
+  );
+  const [audioFallbackToast, setAudioFallbackToast] = useState<string | null>(
+    null
+  );
+  const shownFallbackNoticeRef = useRef(false);
   const rawLabels = useSyncExternalStore(
     subscribeStorage,
     getRawBookmarkLabels,
@@ -235,6 +289,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       ayatEl.pause();
     }
     setPlayingAyat(null);
+    setActiveAyatQariName(null);
   }, []);
 
   // Jeda murattal otomatis jika alarm sholat/adzan berbunyi
@@ -351,10 +406,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
   };
 
   const handleDownloadSurahAudio = async () => {
-    const url =
-      surah.audioFull[qari] ||
-      surah.audioFull["05"] ||
-      Object.values(surah.audioFull)[0];
+    const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
     if (!url || downloadingAudio) return;
 
     setDownloadingAudio(true);
@@ -384,14 +436,31 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       return;
     }
 
-    const url = audioMap[qari] || audioMap["05"] || Object.values(audioMap)[0];
-    if (!url) return;
+    const resolved = resolveAyatAudio(
+      qari,
+      surah.nomor,
+      ayatNumber,
+      audioMap,
+      preferredAyatQari
+    );
+    if (!resolved.url) return;
 
     stopFullAudio();
-    ayatEl.src = url;
+    ayatEl.src = resolved.url;
     setPlayingAyat(ayatNumber);
+    setActiveAyatQariName(resolved.actualQariName);
+
+    if (resolved.usedFallback && !shownFallbackNoticeRef.current) {
+      shownFallbackNoticeRef.current = true;
+      setAudioFallbackToast(
+        `${resolved.requestedQariName} hanya tersedia surat penuh — memutar ayat dengan ${resolved.actualQariName}.`
+      );
+      window.setTimeout(() => setAudioFallbackToast(null), 4500);
+    }
+
     ayatEl.play().catch(() => {
       setPlayingAyat(null);
+      setActiveAyatQariName(null);
     });
   };
 
@@ -405,10 +474,7 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     }
 
     stopAyatAudio();
-    const url =
-      surah.audioFull[qari] ||
-      surah.audioFull["05"] ||
-      Object.values(surah.audioFull)[0];
+    const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
     if (!url) return;
 
     if (fullEl.src !== url) {
@@ -431,7 +497,11 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     const fullEl = fullAudioRef.current;
     if (fullEl) {
       const wasPlaying = isFullPlaying;
-      const nextUrl = surah.audioFull[nextQari];
+      const nextUrl = getFullSurahAudioUrl(
+        nextQari,
+        surah.nomor,
+        surah.audioFull
+      );
       if (nextUrl) {
         fullEl.pause();
         fullEl.src = nextUrl;
@@ -476,8 +546,10 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       ? surah.ayat.find((a) => a.nomorAyat === selectedMushafAyat) ?? null
       : null;
 
+  const activeQariMeta = getQariMeta(qari);
+
   return (
-    <div className={`min-h-screen ${playerMinimized ? "pb-20" : "pb-36"}`}>
+    <div className={`min-h-screen ${playerMinimized ? "pb-24" : "pb-44"}`}>
       {/* Hidden shared audio element for per-ayat streaming */}
       <audio
         ref={ayatAudioRef}
@@ -805,6 +877,31 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                         strokeLinejoin="round"
                       >
                         <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTafsirAyat({
+                          nomorAyat: ayat.nomorAyat,
+                          teksArab: ayat.teksArab,
+                        })
+                      }
+                      aria-label={`Lihat tafsir ayat ${ayat.nomorAyat}`}
+                      title="Lihat tafsir"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-stone-200/70 hover:text-teal-700 sepia:text-[#6b5a48] dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-teal-400"
+                    >
+                      <svg
+                        className="h-3.5 w-3.5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
                       </svg>
                     </button>
 
@@ -1194,6 +1291,17 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
         </div>
       )}
 
+      {/* Modal Tafsir Inline */}
+      {tafsirAyat && (
+        <TafsirInlineSheet
+          surahNumber={surah.nomor}
+          surahName={surah.namaLatin}
+          ayahNumber={tafsirAyat.nomorAyat}
+          arabicText={tafsirAyat.teksArab}
+          onClose={() => setTafsirAyat(null)}
+        />
+      )}
+
       {/* Modal Lompat Ayat */}
       {showJumpModal && (
         <div
@@ -1234,6 +1342,11 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
       {/* Floating Audio Player Ramping & Collapsible */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200/90 bg-white/95 backdrop-blur-md sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6]/95 dark:border-white/[0.08] dark:bg-[#181b1e]/95">
         <div className="mx-auto max-w-3xl px-4 py-2.5">
+          {audioFallbackToast && (
+            <p className="mb-2 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+              {audioFallbackToast}
+            </p>
+          )}
           {downloadNote && (
             <p className="mb-2 rounded-lg bg-teal-500/10 px-2.5 py-1 text-[11px] font-medium text-teal-700 dark:text-teal-300">
               {downloadNote}
@@ -1294,7 +1407,11 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                 </p>
                 {!playerMinimized && (
                   <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                    {isFullPlaying ? "Memutar murattal..." : "Audio surat penuh"}
+                    {playingAyat !== null
+                      ? `Ayat ${playingAyat} • ${activeAyatQariName ?? activeQariMeta.name}`
+                      : isFullPlaying
+                      ? `Surat Penuh • ${activeQariMeta.name}`
+                      : activeQariMeta.name}
                   </p>
                 )}
               </div>
@@ -1325,20 +1442,18 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                     </svg>
                   </button>
 
-                  <select
-                    aria-label="Pilih Qari"
-                    value={qari}
-                    onChange={(e) =>
-                      handleQariChange(e.target.value as QariKey)
-                    }
-                    className="max-w-[125px] rounded-lg border border-stone-200 bg-transparent px-2 py-1 text-xs font-medium text-slate-700 outline-none sepia:border-[#d8cbb0] sepia:text-[#2b241c] dark:border-white/[0.08] dark:bg-[#111315] dark:text-slate-200 sm:max-w-[175px]"
-                  >
-                    {QARI_LIST.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.id} - {item.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-[150px] sm:w-[215px]">
+                    <CustomPicker
+                      value={qari}
+                      onChange={(id) => handleQariChange(id as QariKey)}
+                      groups={QARI_PICKER_GROUPS}
+                      ariaLabel="Pilih Qari"
+                      title="Pilih Qari"
+                      align="right"
+                      openDirection="up"
+                      compact
+                    />
+                  </div>
                 </>
               )}
 

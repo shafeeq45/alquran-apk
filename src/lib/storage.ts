@@ -1,4 +1,4 @@
-import type { QariKey } from "./quran";
+import { QARI_LIST, type QariKey } from "./quran";
 import {
   DEFAULT_ADHAN_AUDIO_URL,
   DEFAULT_LOCATION,
@@ -15,6 +15,7 @@ export const ARABIC_FONT_SIZES = [
 ] as const;
 export type ArabicFontSize = number;
 export type ReadingViewMode = "list" | "mushaf";
+export type MushafLayoutMode = "15lines" | "free";
 export type SkyPreview = "auto" | "pagi" | "siang" | "sore" | "malam";
 export type SwipeDirection = "rtl" | "ltr";
 export type AlarmMode = "notif" | "soft" | "adhan";
@@ -58,10 +59,13 @@ const KEYS = {
   SHOW_TRANSLATION: "alquran_show_translation",
   SHOW_TAJWEED: "bilalquran_show_tajweed",
   SWIPE_DIRECTION: "bilalquran_swipe_direction",
+  MUSHAF_LAYOUT: "bilalquran_mushaf_layout",
+  TAFSIR_SOURCE: "bilalquran_tafsir_source",
   READING_VIEW: "alquran_reading_view",
   LAST_MUSHAF_PAGE: "bilalquran_last_mushaf_page",
   SKY_PREVIEW: "bilalquran_sky_preview",
   QARI: "alquran_qari",
+  PREFERRED_AYAT_QARI: "bilalquran_preferred_ayat_qari",
   PRAYER_LOCATION: "alquran_prayer_location",
   PRAYER_OFFSET: "alquran_prayer_offset",
   PRAYER_CACHE: "alquran_prayer_cache",
@@ -362,6 +366,45 @@ export function saveSwipeDirection(dir: SwipeDirection): void {
   }
 }
 
+export function getStoredMushafLayout(): MushafLayoutMode {
+  if (!isBrowser()) return "15lines";
+  try {
+    const stored = window.localStorage.getItem(KEYS.MUSHAF_LAYOUT);
+    return stored === "free" ? "free" : "15lines";
+  } catch {
+    return "15lines";
+  }
+}
+
+export function saveMushafLayout(mode: MushafLayoutMode): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.MUSHAF_LAYOUT, mode);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredTafsirSource(): string {
+  if (!isBrowser()) return "kemenag-id";
+  try {
+    return window.localStorage.getItem(KEYS.TAFSIR_SOURCE) || "kemenag-id";
+  } catch {
+    return "kemenag-id";
+  }
+}
+
+export function saveTafsirSource(sourceId: string): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.TAFSIR_SOURCE, sourceId);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function getStoredShowLatin(): boolean {
   if (!isBrowser()) return true;
   try {
@@ -478,14 +521,8 @@ export function getStoredQari(): QariKey {
   if (!isBrowser()) return "05";
   try {
     const stored = window.localStorage.getItem(KEYS.QARI);
-    if (
-      stored === "01" ||
-      stored === "02" ||
-      stored === "03" ||
-      stored === "04" ||
-      stored === "05"
-    ) {
-      return stored;
+    if (stored && QARI_LIST.some((q) => q.id === stored)) {
+      return stored as QariKey;
     }
     return "05";
   } catch {
@@ -497,6 +534,32 @@ export function saveQari(qari: QariKey): void {
   if (!isBrowser()) return;
   try {
     window.localStorage.setItem(KEYS.QARI, qari);
+    notifyStorageChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getStoredPreferredAyatQari(): QariKey {
+  if (!isBrowser()) return "05";
+  try {
+    const stored = window.localStorage.getItem(KEYS.PREFERRED_AYAT_QARI);
+    if (
+      stored &&
+      QARI_LIST.some((q) => q.id === stored && q.source === "equran")
+    ) {
+      return stored as QariKey;
+    }
+    return "05";
+  } catch {
+    return "05";
+  }
+}
+
+export function savePreferredAyatQori(qari: QariKey): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(KEYS.PREFERRED_AYAT_QARI, qari);
     notifyStorageChange();
   } catch {
     // Ignore storage errors

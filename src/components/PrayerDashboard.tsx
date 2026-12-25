@@ -41,7 +41,19 @@ import {
   type AlarmMode,
 } from "@/lib/storage";
 import CalmModeModal from "./CalmModeModal";
+import CustomPicker, { type CustomPickerGroup } from "./CustomPicker";
 import SkyVisual from "./SkyVisual";
+
+const MUADZIN_PICKER_GROUPS: CustomPickerGroup[] = [
+  {
+    label: "Pilihan Muadzin",
+    accent: "emerald",
+    options: ADHAN_MUADZIN_LIST.map((m) => ({
+      id: m.id,
+      label: m.name,
+    })),
+  },
+];
 
 export default function PrayerDashboard() {
   const [now, setNow] = useState<Date | null>(null);
@@ -265,6 +277,10 @@ export default function PrayerDashboard() {
   };
 
   const handleModeChange = (mode: AlarmMode) => {
+    if (mode !== "adhan") {
+      stopAdhanAudio();
+      setTestNotice(null);
+    }
     saveAlarmSettings({ ...alarmSettings, mode });
   };
 
@@ -638,33 +654,25 @@ export default function PrayerDashboard() {
             </div>
           </div>
 
-          {/* Pilihan Muadzin (hanya muncul jika mode Audio Adzan aktif, tanpa input URL) */}
+          {/* Pilihan Muadzin (CustomPicker, tanpa input URL) */}
           {alarmSettings.mode === "adhan" && (
             <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[180px] flex-1">
-                <label
-                  htmlFor="muadzin-select"
-                  className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-100"
-                >
+              <div className="min-w-[200px] flex-1">
+                <span className="mb-1 block text-xs font-semibold text-slate-800 dark:text-slate-100">
                   Pilih Muadzin
-                </label>
-                <select
-                  id="muadzin-select"
+                </span>
+                <CustomPicker
                   value={alarmSettings.muadzinId}
-                  onChange={(e) => handleMuadzinChange(e.target.value)}
-                  className="w-full rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-teal-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                >
-                  {ADHAN_MUADZIN_LIST.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleMuadzinChange}
+                  groups={MUADZIN_PICKER_GROUPS}
+                  ariaLabel="Pilih Muadzin"
+                  title="Pilih Muadzin"
+                />
               </div>
               <button
                 type="button"
                 onClick={handlePreviewAdhan}
-                className="rounded-lg border border-teal-700/30 bg-white px-3 py-1.5 text-xs font-medium text-teal-800 transition hover:bg-teal-50 dark:border-teal-400/30 dark:bg-slate-800 dark:text-teal-300 dark:hover:bg-slate-700"
+                className="rounded-lg border border-teal-700/30 bg-white px-3 py-2 text-xs font-medium text-teal-800 transition hover:bg-teal-50 dark:border-teal-400/30 dark:bg-slate-800 dark:text-teal-300 dark:hover:bg-slate-700"
               >
                 Pratinjau Suara
               </button>
@@ -709,11 +717,6 @@ export default function PrayerDashboard() {
               {testNotice}
             </p>
           )}
-
-          <p className="rounded-lg bg-amber-50/80 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            Catatan: Pada versi web/PWA, pengingat dan alarm otomatis paling
-            andal berjalan saat tab atau aplikasi masih terbuka.
-          </p>
         </div>
       )}
 

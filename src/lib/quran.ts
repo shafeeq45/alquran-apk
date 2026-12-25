@@ -1,12 +1,159 @@
-export type QariKey = "01" | "02" | "03" | "04" | "05";
+export type QariKey =
+  | "01"
+  | "02"
+  | "03"
+  | "04"
+  | "05"
+  | "06"
+  | "mp3-maher"
+  | "mp3-ghamdi"
+  | "mp3-abdulbasit"
+  | "mp3-hussary"
+  | "mp3-minshawi"
+  | "mp3-qatami"
+  | "mp3-shatri";
 
-export const QARI_LIST: { id: QariKey; name: string }[] = [
-  { id: "01", name: "Abdullah Al-Juhany" },
-  { id: "02", name: "Abdul Muhsin Al-Qasim" },
-  { id: "03", name: "Abdurrahman as-Sudais" },
-  { id: "04", name: "Ibrahim Al-Dossari" },
-  { id: "05", name: "Misyari Rasyid Al-Afasi" },
+export interface QariOption {
+  id: QariKey;
+  name: string;
+  source: "equran" | "mp3quran";
+  hasPerAyat: boolean;
+  server?: string;
+  everyayahFolder?: string;
+}
+
+// 12 qori' terverifikasi memiliki audio Per Surat & Per Ayat:
+// - 6 resmi equran.id v2 (01–06)
+// - 6 mp3quran.net v3 + everyayah.com (HTTP 200, audio/mpeg)
+// 1 qori' Surat Penuh Saja: Abu Bakr Ash-Shatri (fallback per-ayat ke preferredAyatQoriId).
+export const QARI_LIST: QariOption[] = [
+  { id: "05", name: "Misyari Rasyid Al-Afasi", source: "equran", hasPerAyat: true },
+  { id: "06", name: "Yasser Al-Dosari", source: "equran", hasPerAyat: true },
+  { id: "03", name: "Abdurrahman as-Sudais", source: "equran", hasPerAyat: true },
+  { id: "01", name: "Abdullah Al-Juhany", source: "equran", hasPerAyat: true },
+  { id: "02", name: "Abdul Muhsin Al-Qasim", source: "equran", hasPerAyat: true },
+  { id: "04", name: "Ibrahim Al-Dossari", source: "equran", hasPerAyat: true },
+  {
+    id: "mp3-maher",
+    name: "Maher Al-Muaiqly",
+    source: "mp3quran",
+    hasPerAyat: true,
+    server: "https://cdn.mp3quran.net/audio/maher-muaiqly/r1/",
+    everyayahFolder: "MaherAlMuaiqly128kbps",
+  },
+  {
+    id: "mp3-ghamdi",
+    name: "Sa'ad Al-Ghamdi",
+    source: "mp3quran",
+    hasPerAyat: true,
+    server: "https://cdn.mp3quran.net/audio/saad-ghamdi/r1/",
+    everyayahFolder: "Ghamadi_40kbps",
+  },
+  {
+    id: "mp3-abdulbasit",
+    name: "Abdul Basit Abdus Samad",
+    source: "mp3quran",
+    hasPerAyat: true,
+    server: "https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3/",
+    everyayahFolder: "Abdul_Basit_Murattal_64kbps",
+  },
+  {
+    id: "mp3-hussary",
+    name: "Mahmoud Khalil Al-Hussary",
+    source: "mp3quran",
+    hasPerAyat: true,
+    server: "https://cdn.mp3quran.net/audio/mahmoud-husary/r1/",
+    everyayahFolder: "Husary_64kbps",
+  },
+  {
+    id: "mp3-minshawi",
+    name: "Muhammad Siddiq Al-Minshawi",
+    source: "mp3quran",
+    hasPerAyat: true,
+    server: "https://cdn.mp3quran.net/audio/muhammad-minshawi/r1/",
+    everyayahFolder: "Minshawy_Murattal_128kbps",
+  },
+  {
+    id: "mp3-qatami",
+    name: "Nasser Al-Qatami",
+    source: "mp3quran",
+    hasPerAyat: true,
+    server: "https://cdn.mp3quran.net/audio/nasser-qatami/r1/",
+    everyayahFolder: "Nasser_Alqatami_128kbps",
+  },
+  {
+    id: "mp3-shatri",
+    name: "Abu Bakr Ash-Shatri",
+    source: "mp3quran",
+    hasPerAyat: false,
+    server: "https://cdn.mp3quran.net/audio/abubakr-shatri/r1/",
+  },
 ];
+
+export function getQariMeta(qariId: QariKey): QariOption {
+  return QARI_LIST.find((q) => q.id === qariId) ?? QARI_LIST[0];
+}
+
+export function getFullSurahAudioUrl(
+  qariId: QariKey,
+  surahNumber: number,
+  audioFullMap?: Record<string, string>
+): string | undefined {
+  const meta = getQariMeta(qariId);
+  if (meta.source === "mp3quran" && meta.server) {
+    return `${meta.server}${String(surahNumber).padStart(3, "0")}.mp3`;
+  }
+  if (!audioFullMap) return undefined;
+  return audioFullMap[qariId] || audioFullMap["05"] || Object.values(audioFullMap)[0];
+}
+
+export interface ResolvedAyatAudio {
+  url: string | undefined;
+  actualQariName: string;
+  usedFallback: boolean;
+  requestedQariName: string;
+}
+
+export function resolveAyatAudio(
+  qariId: QariKey,
+  surahNumber: number,
+  ayatNumber: number,
+  ayatAudioMap: Record<string, string>,
+  preferredFallbackId: QariKey = "05"
+): ResolvedAyatAudio {
+  const meta = getQariMeta(qariId);
+
+  if (meta.source === "equran" && ayatAudioMap[qariId]) {
+    return {
+      url: ayatAudioMap[qariId],
+      actualQariName: meta.name,
+      usedFallback: false,
+      requestedQariName: meta.name,
+    };
+  }
+
+  if (meta.everyayahFolder) {
+    const s = String(surahNumber).padStart(3, "0");
+    const a = String(ayatNumber).padStart(3, "0");
+    return {
+      url: `https://everyayah.com/data/${meta.everyayahFolder}/${s}${a}.mp3`,
+      actualQariName: meta.name,
+      usedFallback: false,
+      requestedQariName: meta.name,
+    };
+  }
+
+  // Fallback jujur untuk qori' full-only (Abu Bakr Ash-Shatri)
+  const fallbackMeta = getQariMeta(preferredFallbackId);
+  const safeFallbackId = fallbackMeta.source === "equran" ? fallbackMeta.id : "05";
+  const safeFallbackMeta = getQariMeta(safeFallbackId);
+  return {
+    url: ayatAudioMap[safeFallbackId] || ayatAudioMap["05"] || Object.values(ayatAudioMap)[0],
+    actualQariName: safeFallbackMeta.name,
+    usedFallback: true,
+    requestedQariName: meta.name,
+  };
+}
 
 export interface SurahSummary {
   nomor: number;

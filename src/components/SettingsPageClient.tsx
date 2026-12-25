@@ -334,9 +334,21 @@ export default function SettingsPageClient() {
             <strong>equran.id v2</strong>.
           </p>
           <p>
+            &bull; <strong>Mushaf 15 Baris Standar Madinah:</strong>{" "}
+            <strong>api.quran.com v4</strong> (metadata <code>line_number</code>{" "}
+            per kata).
+          </p>
+          <p>
             &bull; <strong>Mushaf 604 Halaman &amp; Tajwid:</strong>{" "}
             <strong>api.alquran.cloud</strong> (edisi{" "}
             <code>quran-uthmani</code> &amp; <code>quran-tajweed</code>).
+          </p>
+          <p>
+            &bull; <strong>Tafsir:</strong> Kemenag RI, Al-Mukhtasar &amp;
+            As-Sa&apos;di [ID], Ibnu Katsir &amp; Al-Jalalain [EN/AR], serta
+            Ath-Thabari [AR] (equran.id v2 &amp; <code>spa5k/tafsir_api</code>).
+            Tafsir berhak cipta (Al-Azhar &amp; Fi Zhilalil Qur&apos;an) tidak
+            disertakan.
           </p>
           <p>
             &bull; <strong>Jadwal Sholat:</strong> standar{" "}

@@ -6,7 +6,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { downloadSurahAudio } from "@/lib/audioDownload";
 import { JUZ_LIST } from "@/lib/juz";
 import { resolveAyahPage } from "@/lib/mushaf";
-import type { SurahSummary } from "@/lib/quran";
+import { getFullSurahAudioUrl, type QariKey, type SurahSummary } from "@/lib/quran";
 import {
   BOOKMARK_COLOR_STYLES,
   clearBookmarkForLabel,
@@ -90,7 +90,11 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState<BookmarkColor>("rose");
 
-  const qari = useSyncExternalStore(subscribeStorage, getStoredQari, () => "05");
+  const qari = useSyncExternalStore<QariKey>(
+    subscribeStorage,
+    getStoredQari,
+    () => "05"
+  );
   const rawLabels = useSyncExternalStore(
     subscribeStorage,
     getRawBookmarkLabels,
@@ -189,10 +193,7 @@ export default function QuranListClient({ surahs }: QuranListClientProps) {
   const handleDownload = async (surah: SurahSummary) => {
     if (downloadingNomor !== null) return;
 
-    const url =
-      surah.audioFull[qari] ||
-      surah.audioFull["05"] ||
-      Object.values(surah.audioFull)[0];
+    const url = getFullSurahAudioUrl(qari, surah.nomor, surah.audioFull);
     if (!url) return;
 
     setDownloadingNomor(surah.nomor);

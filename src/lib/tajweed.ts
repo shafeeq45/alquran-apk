@@ -109,3 +109,58 @@ export function stripTajweedBismillahPrefix(input: string): string {
 export const TAJWEED_PREVIEW_MARKUP =
   "بِسْمِ [h:1[ٱ]للَّهِ [h:2[ٱ][l[ل]رَّحْمَ[n[ـٰ]نِ [h:3[ٱ][l[ل]رَّح[p[ِي]مِ";
 export const TAJWEED_PREVIEW_PLAIN = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ";
+
+// Pemetaan nama kelas resmi `<rule class=...>` dari api.quran.com v4
+// (`text_uthmani_tajweed`) ke palet warna kalem yang sama.
+const QURAN_COM_CLASS_MAP: Record<string, string> = {
+  ham_wasl: TAJWEED_CLASS_MAP.h,
+  slnt: TAJWEED_CLASS_MAP.s,
+  laam_shamsiyah: TAJWEED_CLASS_MAP.l,
+  madda_normal: TAJWEED_CLASS_MAP.n,
+  madda_permissible: TAJWEED_CLASS_MAP.p,
+  madda_obligatory_monfasel: TAJWEED_CLASS_MAP.m,
+  madda_obligatory_mottasel: TAJWEED_CLASS_MAP.m,
+  madda_necessary: TAJWEED_CLASS_MAP.m,
+  qalaqah: TAJWEED_CLASS_MAP.q,
+  ghunnah: TAJWEED_CLASS_MAP.g,
+  ikhafa: TAJWEED_CLASS_MAP.f,
+  ikhafa_shafawi: TAJWEED_CLASS_MAP.c,
+  idgham_ghunnah: TAJWEED_CLASS_MAP.a,
+  idgham_shafawi: TAJWEED_CLASS_MAP.w,
+  idgham_wo_ghunnah: TAJWEED_CLASS_MAP.u,
+  idgham_mutajanisayn: TAJWEED_CLASS_MAP.u,
+  idgham_mutaqaribayn: TAJWEED_CLASS_MAP.u,
+  iqlab: TAJWEED_CLASS_MAP.i,
+};
+
+/**
+ * Mem-parse markup resmi `<rule class=...>...</rule>` per kata dari
+ * `api.quran.com/api/v4` (`text_uthmani_tajweed`), sekaligus menghapus
+ * tag `<span class=end>...</span>` yang sudah diganti ornamen ayat.
+ */
+export function parseQuranComTajweed(input: string): TajweedSegment[] {
+  const segments: TajweedSegment[] = [];
+  const regex = /<rule\s+class=([^>\s]+)>([\s\S]*?)<\/rule>/g;
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(input)) !== null) {
+    if (match.index > lastIdx) {
+      const plain = input.slice(lastIdx, match.index).replace(/<[^>]+>/g, "");
+      if (plain) segments.push({ text: plain });
+    }
+    const cls = match[1];
+    const text = match[2].replace(/<[^>]+>/g, "");
+    if (text) {
+      segments.push({ text, colorClass: QURAN_COM_CLASS_MAP[cls] });
+    }
+    lastIdx = regex.lastIndex;
+  }
+
+  if (lastIdx < input.length) {
+    const plain = input.slice(lastIdx).replace(/<[^>]+>/g, "");
+    if (plain) segments.push({ text: plain });
+  }
+
+  return segments;
+}

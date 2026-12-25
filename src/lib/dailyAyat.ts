@@ -21,7 +21,7 @@ export interface DailyAyatData {
 export const CURATED_DAILY_AYAT_REFS: DailyAyatRef[] = [
   { nomorSurat: 94, nomorAyat: 5, tema: "Kemudahan setelah kesulitan" },
   { nomorSurat: 94, nomorAyat: 6, tema: "Janji pertolongan Allah" },
-  { nomorSurat: 2, nomorAyat: 286, tema: "Batas kesanggupan hamba" },
+  { nomorSurat: 20, nomorAyat: 46, tema: "Allah senantiasa bersama hamba-Nya" },
   { nomorSurat: 13, nomorAyat: 28, tema: "Ketenangan hati dengan dzikir" },
   { nomorSurat: 65, nomorAyat: 3, tema: "Rezeki & tawakal" },
   { nomorSurat: 3, nomorAyat: 139, tema: "Jangan lemah & bersedih" },
@@ -30,7 +30,7 @@ export const CURATED_DAILY_AYAT_REFS: DailyAyatRef[] = [
   { nomorSurat: 2, nomorAyat: 152, tema: "Mengingat & bersyukur" },
   { nomorSurat: 2, nomorAyat: 153, tema: "Sabar & sholat sebagai penolong" },
   { nomorSurat: 2, nomorAyat: 186, tema: "Kedekatan Allah pada yang berdoa" },
-  { nomorSurat: 3, nomorAyat: 159, tema: "Kelembutan hati & tawakal" },
+  { nomorSurat: 94, nomorAyat: 8, tema: "Hanya kepada Allah berharap" },
   { nomorSurat: 3, nomorAyat: 173, tema: "Cukuplah Allah sebagai penolong" },
   { nomorSurat: 8, nomorAyat: 46, tema: "Kesabaran & kebersamaan" },
   { nomorSurat: 11, nomorAyat: 6, tema: "Jaminan rezeki setiap makhluk" },
@@ -45,7 +45,7 @@ export const CURATED_DAILY_AYAT_REFS: DailyAyatRef[] = [
   { nomorSurat: 40, nomorAyat: 60, tema: "Perintah berdoa & janji dikabulkan" },
   { nomorSurat: 42, nomorAyat: 30, tema: "Pemaafan Allah atas banyak kesalahan" },
   { nomorSurat: 55, nomorAyat: 13, tema: "Mensyukuri nikmat Rabb" },
-  { nomorSurat: 65, nomorAyat: 2, tema: "Jalan keluar bagi orang bertakwa" },
+  { nomorSurat: 93, nomorAyat: 3, tema: "Allah tidak pernah meninggalkan" },
   { nomorSurat: 73, nomorAyat: 8, tema: "Ketekunan ibadah & tawakal" },
   { nomorSurat: 93, nomorAyat: 5, tema: "Pemberian Allah yang menenangkan" },
   { nomorSurat: 103, nomorAyat: 2, tema: "Nilai waktu & keimanan" },
@@ -57,7 +57,7 @@ export const CURATED_DAILY_AYAT_REFS: DailyAyatRef[] = [
   { nomorSurat: 41, nomorAyat: 30, tema: "Ketenangan bagi yang istiqamah" },
 ];
 
-const DAILY_AYAT_CACHE_KEY = "bilalquran_daily_ayat_v2";
+const DAILY_AYAT_CACHE_KEY = "bilalquran_daily_ayat_v3";
 
 /**
  * Kunci slot deterministik yang berganti setiap 2 jam lokal (0, 2, 4, ..., 22).
