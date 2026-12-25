@@ -9,15 +9,27 @@
   "orientation": "portrait-primary",
   "shortcuts": [
     {
-      "name": "Baca Qur'an",
+      "name": "Lanjut Baca",
       "short_name": "Baca Qur'an",
       "url": "/quran",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Pembatas",
-      "short_name": "Pembatas",
-      "url": "/quran?tab=bookmark",
+      "name": "Jadwal Sholat",
+      "short_name": "Sholat",
+      "url": "/jadwal-sholat",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Tafsir Al-Qur'an",
+      "short_name": "Tafsir",
+      "url": "/tafsir",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Arah Kiblat",
+      "short_name": "Kiblat",
+      "url": "/kiblat",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],

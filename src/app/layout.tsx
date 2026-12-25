@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Amiri, El_Messiri, Plus_Jakarta_Sans, Scheherazade_New } from "next/font/google";
 import PrayerAlarmProvider from "@/components/PrayerAlarmProvider";
+import ServiceWorkerRegistrar from "@/components/ServiceWorkerRegistrar";
 import WelcomeIntro from "@/components/WelcomeIntro";
 import "./globals.css";
 
@@ -95,6 +96,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col selection:bg-teal-600/20 selection:text-teal-900 dark:selection:bg-teal-400/20 dark:selection:text-teal-100">
         <WelcomeIntro />
+        <ServiceWorkerRegistrar />
         <PrayerAlarmProvider />
         {children}
       </body>

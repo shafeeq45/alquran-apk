@@ -207,6 +207,21 @@ export async function getAllSurahs(): Promise<SurahSummary[]> {
 }
 
 export async function getSurahDetail(nomor: number): Promise<SurahDetail> {
+  if (typeof window !== "undefined") {
+    const { idbGet, idbSet } = await import("./offlineDb");
+    const cached = await idbGet<SurahDetail>("surahs", nomor);
+    if (cached && cached.nomor === nomor && Array.isArray(cached.ayat)) {
+      return cached;
+    }
+    const res = await fetch(`${BASE_URL}/surat/${nomor}`);
+    if (!res.ok) {
+      throw new Error(`Gagal memuat surat nomor ${nomor} (${res.status})`);
+    }
+    const json: ApiResponse<SurahDetail> = await res.json();
+    void idbSet("surahs", nomor, json.data);
+    return json.data;
+  }
+
   const res = await fetch(`${BASE_URL}/surat/${nomor}`, {
     next: { revalidate: 86400 },
   });

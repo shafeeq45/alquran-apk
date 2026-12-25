@@ -1,3 +1,4 @@
+import { idbGet, idbSet } from "./offlineDb";
 import { getOfficialSurahName } from "./surahNames";
 
 export type TafsirSourceId =
@@ -158,6 +159,14 @@ export async function fetchSurahTafsir(
   const cached = getCachedSurahTafsir(clamped, sourceId);
   if (cached) return cached;
 
+  if (sourceId === "kemenag-id") {
+    const idbCached = await idbGet<SurahTafsir>("tafsirKemenag", clamped);
+    if (idbCached && idbCached.nomor === clamped && Array.isArray(idbCached.tafsir)) {
+      memoryCache.set(makeCacheKey(sourceId, clamped), idbCached);
+      return idbCached;
+    }
+  }
+
   const meta = getTafsirSourceMeta(sourceId);
   let result: SurahTafsir;
 
@@ -218,6 +227,9 @@ export async function fetchSurahTafsir(
 
   const key = makeCacheKey(sourceId, clamped);
   memoryCache.set(key, result);
+  if (sourceId === "kemenag-id") {
+    void idbSet("tafsirKemenag", clamped, result);
+  }
   touchAndPersistTafsir(key, result);
   return result;
 }

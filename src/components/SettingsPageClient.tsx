@@ -36,6 +36,7 @@ import {
 } from "@/lib/storage";
 import ArabicFontSizeControl from "./ArabicFontSizeControl";
 import MobileBottomNav from "./MobileBottomNav";
+import OfflineManagerCard from "./OfflineManagerCard";
 import { applyThemeClass } from "./ThemeToggle";
 
 const OPTION_BASE =
@@ -361,6 +362,9 @@ export default function SettingsPageClient() {
             </div>
           </div>
         </section>
+
+        {/* Mode Offline (IndexedDB + Service Worker) */}
+        <OfflineManagerCard />
 
         {/* Info & Sumber Data */}
         <section className={`${SECTION_CLASS} space-y-2 text-xs leading-relaxed text-slate-600 sepia:text-[#4a3e31] dark:text-slate-300`}>

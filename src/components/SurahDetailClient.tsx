@@ -13,6 +13,7 @@ import {
 import { ALARM_TRIGGER_EVENT } from "@/lib/alarm";
 import { downloadSurahAudio } from "@/lib/audioDownload";
 import { getJuzForSurahAndAyat } from "@/lib/juz";
+import { fetchSurahTajweedMap } from "@/lib/mushaf";
 import {
   getFullSurahAudioUrl,
   getQariMeta,
@@ -21,6 +22,7 @@ import {
   type QariKey,
   type SurahDetail,
 } from "@/lib/quran";
+import { parseTajweedMarkup, TAJWEED_LEGEND } from "@/lib/tajweed";
 import {
   BOOKMARK_COLOR_STYLES,
   clearBookmarkForLabel,
@@ -33,12 +35,14 @@ import {
   getStoredQari,
   getStoredReadingView,
   getStoredShowLatin,
+  getStoredShowTajweed,
   getStoredShowTranslation,
   getStoredTheme,
   parseBookmarkLabels,
   saveQari,
   saveReadingView,
   saveShowLatin,
+  saveShowTajweed,
   saveShowTranslation,
   saveTheme,
   setBookmarkForLabel,
@@ -172,6 +176,29 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
     getStoredShowTranslation,
     () => true
   );
+  const showTajweed = useSyncExternalStore(
+    subscribeStorage,
+    getStoredShowTajweed,
+    () => false
+  );
+  const [tajweedMap, setTajweedMap] = useState<Record<number, string> | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!showTajweed) return;
+    let cancelled = false;
+    fetchSurahTajweedMap(surah.nomor)
+      .then((map) => {
+        if (!cancelled) setTajweedMap(map);
+      })
+      .catch(() => {
+        if (!cancelled) setTajweedMap(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showTajweed, surah.nomor]);
   const readingView = useSyncExternalStore<ReadingViewMode>(
     subscribeStorage,
     getStoredReadingView,
@@ -747,7 +774,20 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                         : "hover:bg-stone-100/70 sepia:hover:bg-[#ebe0c5]/60 dark:hover:bg-white/[0.04]"
                     }`}
                   >
-                    {ayat.teksArab}
+                    {showTajweed && tajweedMap && tajweedMap[ayat.nomorAyat]
+                      ? parseTajweedMarkup(tajweedMap[ayat.nomorAyat]).map(
+                          (seg, i) =>
+                            seg.colorClass ? (
+                              <span key={i} className={`inline ${seg.colorClass}`}>
+                                {seg.text}
+                              </span>
+                            ) : (
+                              <span key={i} className="inline">
+                                {seg.text}
+                              </span>
+                            )
+                        )
+                      : ayat.teksArab}
                     <AyatOrnamentMarker number={ayat.nomorAyat} />
                   </span>
                 );
@@ -806,7 +846,20 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                     }}
                     className="font-arabic text-right text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]"
                   >
-                    {ayat.teksArab}
+                    {showTajweed && tajweedMap && tajweedMap[ayat.nomorAyat]
+                      ? parseTajweedMarkup(tajweedMap[ayat.nomorAyat]).map(
+                          (seg, i) =>
+                            seg.colorClass ? (
+                              <span key={i} className={`inline ${seg.colorClass}`}>
+                                {seg.text}
+                              </span>
+                            ) : (
+                              <span key={i} className="inline">
+                                {seg.text}
+                              </span>
+                            )
+                        )
+                      : ayat.teksArab}
                   </p>
 
                   {showLatin && (
@@ -1257,6 +1310,36 @@ export default function SurahDetailClient({ surah }: SurahDetailClientProps) {
                   {showTranslation ? "On" : "Off"}
                 </button>
               </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-700 sepia:text-[#2b241c] dark:text-slate-200">
+                  Tajwid Warna
+                </span>
+                <button
+                  type="button"
+                  onClick={() => saveShowTajweed(!showTajweed)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                    showTajweed
+                      ? "bg-teal-600 text-white"
+                      : "bg-stone-200 text-slate-600 dark:bg-white/10 dark:text-slate-300"
+                  }`}
+                >
+                  {showTajweed ? "On" : "Off"}
+                </button>
+              </div>
+              {showTajweed && (
+                <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border border-stone-200/70 bg-stone-50/70 p-2.5 text-[10px] sepia:border-[#d8cbb0] sepia:bg-[#f4ecd8] dark:border-white/[0.06] dark:bg-[#111315]">
+                  {TAJWEED_LEGEND.map((item) => (
+                    <div key={item.label} className="flex items-center gap-1.5">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`}
+                      />
+                      <span className="truncate text-slate-700 dark:text-slate-300">
+                        {item.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Tema */}

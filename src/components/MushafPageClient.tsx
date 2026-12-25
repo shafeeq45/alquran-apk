@@ -1,8 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   fetchMushafPage,
   fetchMushafPageTajweedMap,
@@ -44,6 +50,7 @@ import {
   TAJWEED_LEGEND,
 } from "@/lib/tajweed";
 import ArabicFontSizeControl from "./ArabicFontSizeControl";
+import Mushaf15LineRow from "./Mushaf15LineRow";
 import { applyThemeClass } from "./ThemeToggle";
 
 interface MushafPageClientProps {
@@ -106,18 +113,20 @@ function AyatOrnamentMarker({ number }: { number: number }) {
   );
 }
 
-export default function MushafPageClient({ page }: MushafPageClientProps) {
-  const router = useRouter();
+export default function MushafPageClient({
+  page: initialPage,
+}: MushafPageClientProps) {
   const searchParams = useSearchParams();
+  const [page, setPage] = useState(initialPage);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
 
   // Data Teks Bebas (alquran.cloud)
   const [data, setData] = useState<MushafPageData | null>(() =>
-    getCachedMushafPage(page)
+    getCachedMushafPage(initialPage)
   );
   // Data 15 Baris Asli (quran.com v4)
   const [lineData, setLineData] = useState<Mushaf15PageData | null>(() =>
-    getCachedMushaf15Page(page)
+    getCachedMushaf15Page(initialPage)
   );
   const [lineFallbackNote, setLineFallbackNote] = useState<string | null>(null);
 
@@ -129,7 +138,7 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
   const [error, setError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
-  const [jumpInput, setJumpInput] = useState(String(page));
+  const [jumpInput, setJumpInput] = useState(String(initialPage));
 
   // Popover Ayat (Terjemahan | Tafsir)
   const [selectedAyah, setSelectedAyah] = useState<SelectedAyahRef | null>(
@@ -142,8 +151,60 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
   const [tafsirText, setTafsirText] = useState<string | null>(null);
   const [popoverLoading, setPopoverLoading] = useState(false);
 
-  // Swipe touch state
+  // Swipe touch state (direct DOM transform via ref tanpa setState tiap pixel)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const frameRef = useRef<HTMLElement | null>(null);
+  const swipeAnimatingRef = useRef(false);
+
+  const goToPage = useCallback((nextPage: number, slideDir?: -1 | 1) => {
+    const clamped = Math.max(1, Math.min(604, Math.round(nextPage)));
+    if (clamped === page && !slideDir) return;
+
+    const applyPageSwap = () => {
+      const nextFree = getCachedMushafPage(clamped);
+      const next15 = getCachedMushaf15Page(clamped);
+      setPage(clamped);
+      setJumpInput(String(clamped));
+      setSelectedAyah(null);
+      setData(nextFree);
+      setLineData(next15);
+      setTajweedMap(null);
+      setLineFallbackNote(null);
+      setError(null);
+      setLoading(!nextFree && !next15);
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", `/halaman/${clamped}`);
+      }
+    };
+
+    const el = frameRef.current;
+    if (slideDir && el && !swipeAnimatingRef.current) {
+      swipeAnimatingRef.current = true;
+      el.style.transition = "transform 160ms ease-out, opacity 160ms ease-out";
+      el.style.transform = `translate3d(${slideDir * 36}px, 0, 0)`;
+      el.style.opacity = "0.25";
+      window.setTimeout(() => {
+        applyPageSwap();
+        el.style.transition = "none";
+        el.style.transform = `translate3d(${-slideDir * 28}px, 0, 0)`;
+        el.style.opacity = "0.4";
+        void el.offsetWidth;
+        el.style.transition = "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out";
+        el.style.transform = "translate3d(0, 0, 0)";
+        el.style.opacity = "1";
+        window.setTimeout(() => {
+          swipeAnimatingRef.current = false;
+        }, 210);
+      }, 160);
+    } else {
+      applyPageSwap();
+      if (el) {
+        el.style.transition = "none";
+        el.style.transform = "translate3d(0, 0, 0)";
+        el.style.opacity = "1";
+      }
+    }
+  }, [page]);
 
   const mushafLayout = useSyncExternalStore<MushafLayoutMode>(
     subscribeStorage,
@@ -305,12 +366,23 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
     };
   }, [selectedAyah, popoverTab]);
 
-  // Prefetch halaman berikutnya
+  // Prefetch otomatis halaman tetangga (±1 segera, ±2 saat idle)
   useEffect(() => {
-    if (page < 604) {
-      void fetchMushafPage(page + 1).catch(() => {});
-      void fetchMushaf15Page(page + 1).catch(() => {});
+    const immediate = [page - 1, page + 1].filter((p) => p >= 1 && p <= 604);
+    for (const p of immediate) {
+      void fetchMushafPage(p).catch(() => {});
+      void fetchMushaf15Page(p).catch(() => {});
     }
+
+    const idleTimer = window.setTimeout(() => {
+      const secondary = [page - 2, page + 2].filter((p) => p >= 1 && p <= 604);
+      for (const p of secondary) {
+        void fetchMushafPage(p).catch(() => {});
+        void fetchMushaf15Page(p).catch(() => {});
+      }
+    }, 600);
+
+    return () => window.clearTimeout(idleTimer);
   }, [page]);
 
   // Auto-scroll & sorot ayat tujuan (?s=surat&a=ayat)
@@ -334,28 +406,62 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
     };
   }, [ready, targetS, targetA]);
 
-  // Swipe kiri/kanan halaman 1–604
+  // Swipe kiri/kanan halaman 1–604 (geser DOM langsung via ref, tanpa setState tiap pixel)
   const handleTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
-    if (!t) return;
+    if (!t || swipeAnimatingRef.current) return;
     touchStartRef.current = { x: t.clientX, y: t.clientY };
+    if (frameRef.current) {
+      frameRef.current.style.transition = "none";
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    const t = e.touches[0];
+    const el = frameRef.current;
+    if (!start || !t || !el || swipeAnimatingRef.current) return;
+
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+      const clamped = Math.max(-70, Math.min(70, dx * 0.45));
+      el.style.transform = `translate3d(${clamped}px, 0, 0)`;
+    }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
+    const el = frameRef.current;
     const t = e.changedTouches[0];
-    if (!start || !t) return;
+    if (!start || !t) {
+      if (el) {
+        el.style.transition = "transform 180ms ease-out";
+        el.style.transform = "translate3d(0, 0, 0)";
+      }
+      return;
+    }
 
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
-    if (Math.abs(dx) < 55 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+    if (Math.abs(dx) < 55 || Math.abs(dx) <= Math.abs(dy) * 1.25) {
+      if (el) {
+        el.style.transition = "transform 180ms ease-out";
+        el.style.transform = "translate3d(0, 0, 0)";
+      }
+      return;
+    }
 
     const goNext = swipeDir === "rtl" ? dx > 0 : dx < 0;
+    const slideDir: -1 | 1 = dx > 0 ? 1 : -1;
     if (goNext && page < 604) {
-      router.push(`/halaman/${page + 1}`);
+      goToPage(page + 1, slideDir);
     } else if (!goNext && page > 1) {
-      router.push(`/halaman/${page - 1}`);
+      goToPage(page - 1, slideDir);
+    } else if (el) {
+      el.style.transition = "transform 180ms ease-out";
+      el.style.transform = "translate3d(0, 0, 0)";
     }
   };
 
@@ -363,7 +469,7 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
     e.preventDefault();
     const num = Number(jumpInput);
     if (Number.isInteger(num) && num >= 1 && num <= 604) {
-      router.push(`/halaman/${num}`);
+      goToPage(num);
     }
   };
 
@@ -399,8 +505,9 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
 
   return (
     <div
-      className="min-h-screen pb-16"
+      className="min-h-screen overflow-x-clip pb-20"
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       style={{ touchAction: "pan-y" }}
     >
@@ -532,11 +639,13 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
           </div>
         ) : (
           <section
+            ref={frameRef}
             aria-label={`Mushaf Halaman ${page}`}
+            style={{ willChange: "transform, opacity" }}
             className="relative rounded-2xl border-2 border-[#b57c49]/50 bg-white p-1.5 shadow-sm sm:p-2 sepia:border-[#9e4f32]/50 sepia:bg-[#fbf5e6] dark:border-[#c9a962]/25 dark:bg-[#181b1e]"
           >
             {/* Bingkai Ornamen Dalam */}
-            <div className="relative rounded-xl border border-[#b57c49]/35 px-3 pt-2.5 pb-6 sm:px-5 sm:pt-3 sm:pb-7 sepia:border-[#9e4f32]/30 dark:border-teal-500/20">
+            <div className="relative rounded-xl border border-[#b57c49]/35 px-2.5 pt-2 pb-5 sm:px-5 sm:pt-3 sm:pb-7 sepia:border-[#9e4f32]/30 dark:border-teal-500/20">
               {/* Ornamen sudut SVG klasik */}
               <svg viewBox="0 0 28 28" aria-hidden="true" className="pointer-events-none absolute top-1 left-1 h-4 w-4 text-[#b57c49]/65 sepia:text-[#9c4e32]/70 dark:text-[#c9a962]/45" fill="none">
                 <path d="M2 16V4a2 2 0 0 1 2-2h12" stroke="currentColor" strokeWidth="1.5" />
@@ -570,30 +679,30 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
                 </span>
               </div>
 
-              {/* MODE 1: Tata Letak 15 Baris Asli (Madinah / Quran.com v4) */}
+              {/* MODE 1: Tata Letak 15 Baris Asli (Madinah / Quran.com v4 + shrink-to-fit per baris) */}
               {use15LinesRender && lineData ? (
                 <div
                   lang="ar"
                   dir="rtl"
-                  className="font-arabic flex flex-col gap-1.5 text-[clamp(1.05rem,4.6vw,1.38rem)] leading-[1.95] text-slate-900 sepia:text-[#2b241c] dark:text-[#f1f0ea]"
+                  className="font-arabic flex flex-col gap-1 text-[clamp(0.95rem,4.1vw,1.32rem)] leading-[1.85] text-slate-900 sm:gap-1.5 sm:leading-[1.95] sepia:text-[#2b241c] dark:text-[#f1f0ea]"
                 >
                   {lineData.lines.map((line) => (
                     <div key={line.lineNumber}>
                       {line.startsSurah && (
-                        <div className="my-2 rounded-lg border border-[#b57c49]/35 px-3 py-1.5 text-center sepia:border-[#9e4f32]/35 dark:border-[#c9a962]/25">
-                          <p className="font-sans text-[11px] font-semibold text-[#7a4f25] sepia:text-[#7c371d] dark:text-[#dec27e]">
+                        <div className="my-1.5 rounded-lg border border-[#b57c49]/35 px-2.5 py-1 text-center sepia:border-[#9e4f32]/35 dark:border-[#c9a962]/25">
+                          <p className="font-sans text-[10.5px] font-semibold text-[#7a4f25] sepia:text-[#7c371d] dark:text-[#dec27e]">
                             {line.startsSurah.surahName} &bull; Surat{" "}
                             {line.startsSurah.surahNumber}
                           </p>
                           {line.startsSurah.showBismillah && (
-                            <p className="mt-1 text-[1.08em] leading-relaxed">
+                            <p className="mt-0.5 text-[1.04em] leading-normal">
                               بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ
                             </p>
                           )}
                         </div>
                       )}
 
-                      <div className="flex w-full items-center justify-between gap-[0.12em] border-b border-stone-200/40 pb-0.5 sepia:border-[#9e4f32]/12 dark:border-white/[0.04]">
+                      <Mushaf15LineRow>
                         {line.words.map((w) => {
                           const key = `${w.surahNumber}-${w.ayahNumber}`;
                           const isEnd = w.charType === "end";
@@ -616,7 +725,7 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
                                   globalKey: w.verseKey,
                                 })
                               }
-                              className={`cursor-pointer whitespace-nowrap ${
+                              className={`shrink-0 cursor-pointer whitespace-nowrap ${
                                 isHighlighted ? "bg-teal-500/20" : ""
                               }`}
                             >
@@ -644,7 +753,7 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
                             </span>
                           );
                         })}
-                      </div>
+                      </Mushaf15LineRow>
                     </div>
                   ))}
                 </div>
@@ -744,12 +853,13 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
           className="mt-4 flex items-center justify-between gap-2"
         >
           {page > 1 ? (
-            <Link
-              href={`/halaman/${page - 1}`}
+            <button
+              type="button"
+              onClick={() => goToPage(page - 1, -1)}
               className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] sepia:text-[#2b241c] dark:border-white/[0.08] dark:bg-[#181b1e] dark:text-slate-200"
             >
               &larr; Hal. {page - 1}
-            </Link>
+            </button>
           ) : (
             <div />
           )}
@@ -773,12 +883,13 @@ export default function MushafPageClient({ page }: MushafPageClientProps) {
           </form>
 
           {page < 604 ? (
-            <Link
-              href={`/halaman/${page + 1}`}
+            <button
+              type="button"
+              onClick={() => goToPage(page + 1, 1)}
               className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-teal-500/40 sepia:border-[#d8cbb0] sepia:bg-[#fbf5e6] sepia:text-[#2b241c] dark:border-white/[0.08] dark:bg-[#181b1e] dark:text-slate-200"
             >
               Hal. {page + 1} &rarr;
-            </Link>
+            </button>
           ) : (
             <div />
           )}

@@ -1,3 +1,7 @@
+import { idbGet, idbSet } from "./offlineDb";
+import { getOfficialSurahName } from "./surahNames";
+import { stripTajweedBismillahPrefix } from "./tajweed";
+
 export interface MushafAyah {
   globalNumber: number;
   numberInSurah: number;
@@ -100,6 +104,12 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
   const cached = getCachedMushafPage(clamped);
   if (cached) return cached;
 
+  const idbCached = await idbGet<MushafPageData>("mushafPages", clamped);
+  if (idbCached && idbCached.page === clamped && Array.isArray(idbCached.ayahs)) {
+    memoryCache.set(clamped, idbCached);
+    return idbCached;
+  }
+
   const res = await fetch(
     `https://api.alquran.cloud/v1/page/${clamped}/quran-uthmani`
   );
@@ -169,22 +179,9 @@ export async function fetchMushafPage(page: number): Promise<MushafPageData> {
   };
 
   memoryCache.set(clamped, data);
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(
-        `${STORAGE_PREFIX}${clamped}`,
-        JSON.stringify(data)
-      );
-    } catch {
-      // Abaikan jika kuota localStorage penuh
-    }
-  }
-
+  void idbSet("mushafPages", clamped, data);
   return data;
 }
-
-import { getOfficialSurahName } from "./surahNames";
-import { stripTajweedBismillahPrefix } from "./tajweed";
 
 const tajweedMemoryCache = new Map<number, Record<number, string>>();
 const TAJWEED_STORAGE_PREFIX = "bilalquran_tajweed_p_";
@@ -200,21 +197,10 @@ export async function fetchMushafPageTajweedMap(
   const mem = tajweedMemoryCache.get(clamped);
   if (mem) return mem;
 
-  if (typeof window !== "undefined") {
-    try {
-      const raw = window.localStorage.getItem(
-        `${TAJWEED_STORAGE_PREFIX}${clamped}`
-      );
-      if (raw) {
-        const parsed = JSON.parse(raw) as Record<number, string>;
-        if (parsed && typeof parsed === "object") {
-          tajweedMemoryCache.set(clamped, parsed);
-          return parsed;
-        }
-      }
-    } catch {
-      // Abaikan error storage
-    }
+  const idbCached = await idbGet<Record<number, string>>("tajweedPages", clamped);
+  if (idbCached && typeof idbCached === "object") {
+    tajweedMemoryCache.set(clamped, idbCached);
+    return idbCached;
   }
 
   const res = await fetch(
@@ -251,16 +237,64 @@ export async function fetchMushafPageTajweedMap(
   }
 
   tajweedMemoryCache.set(clamped, map);
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(
-        `${TAJWEED_STORAGE_PREFIX}${clamped}`,
-        JSON.stringify(map)
-      );
-    } catch {
-      // Abaikan jika kuota penuh
-    }
+  void idbSet("tajweedPages", clamped, map);
+  return map;
+}
+
+const surahTajweedMemCache = new Map<number, Record<number, string>>();
+
+/**
+ * Mengambil markup resmi Tajwid `quran-tajweed` per nomor ayat dalam surat
+ * (key = `numberInSurah`) untuk halaman `/surat/[nomor]`.
+ */
+export async function fetchSurahTajweedMap(
+  surahNumber: number
+): Promise<Record<number, string>> {
+  const clamped = Math.max(1, Math.min(114, Math.round(surahNumber)));
+  const mem = surahTajweedMemCache.get(clamped);
+  if (mem) return mem;
+
+  const idbCached = await idbGet<Record<number, string>>(
+    "tajweedSurahs",
+    clamped
+  );
+  if (idbCached && typeof idbCached === "object") {
+    surahTajweedMemCache.set(clamped, idbCached);
+    return idbCached;
   }
+
+  const res = await fetch(
+    `https://api.alquran.cloud/v1/surah/${clamped}/quran-tajweed`
+  );
+  if (!res.ok) {
+    throw new Error(`Gagal memuat data tajwid surat ${clamped}.`);
+  }
+
+  const json = (await res.json()) as {
+    data?: {
+      ayahs?: {
+        numberInSurah: number;
+        text: string;
+      }[];
+    };
+  };
+
+  const ayahs = json.data?.ayahs;
+  if (!Array.isArray(ayahs) || ayahs.length === 0) {
+    throw new Error("Format tajwid surat tidak tersedia.");
+  }
+
+  const map: Record<number, string> = {};
+  for (const a of ayahs) {
+    let t = a.text.replace(/^\uFEFF/, "").trim();
+    if (a.numberInSurah === 1 && clamped !== 1 && clamped !== 9) {
+      t = stripTajweedBismillahPrefix(t);
+    }
+    map[a.numberInSurah] = t;
+  }
+
+  surahTajweedMemCache.set(clamped, map);
+  void idbSet("tajweedSurahs", clamped, map);
   return map;
 }
 

@@ -1,3 +1,4 @@
+import { idbGet, idbSet } from "./offlineDb";
 import { getOfficialSurahName } from "./surahNames";
 
 export interface MushafLineWord {
@@ -61,6 +62,12 @@ export async function fetchMushaf15Page(
   const clamped = Math.max(1, Math.min(604, Math.round(page)));
   const cached = getCachedMushaf15Page(clamped);
   if (cached) return cached;
+
+  const idbCached = await idbGet<Mushaf15PageData>("mushaf15Pages", clamped);
+  if (idbCached && idbCached.page === clamped && Array.isArray(idbCached.lines)) {
+    memoryCache.set(clamped, idbCached);
+    return idbCached;
+  }
 
   const res = await fetch(
     `https://api.quran.com/api/v4/verses/by_page/${clamped}?words=true&word_fields=text_uthmani,text_uthmani_tajweed,line_number,char_type_name&fields=chapter_id,verse_number,juz_number`
@@ -157,15 +164,6 @@ export async function fetchMushaf15Page(
   };
 
   memoryCache.set(clamped, data);
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(
-        `${STORAGE_PREFIX}${clamped}`,
-        JSON.stringify(data)
-      );
-    } catch {
-      // Abaikan jika kuota localStorage penuh
-    }
-  }
+  void idbSet("mushaf15Pages", clamped, data);
   return data;
 }
